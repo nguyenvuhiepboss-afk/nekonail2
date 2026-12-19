@@ -10,7 +10,7 @@ Xem [OpenAPI đợt 3](api-phase3.openapi.yaml). Bản thử tiếp tục dùng 
 | GET /api/reports/payroll?from=&to=&staffId=&limit=&cursor= | items gồm id và staffId (cùng giá trị), staffName, rateBp (hiển thị cuối kỳ), billCount, baseVnd, commissionVnd, penaltyVnd, netVnd. Trang có nextCursor và tổng toàn bộ gồm billCount, netVnd. |
 | GET hoặc PATCH /api/store | PATCH gửi trường cần đổi. Trả id, name, address, openTime, closeTime, timezone. |
 | GET /api/users?limit=&cursor= | Trang User gồm commissionRateBp và commissionEffectiveFrom (null khi chưa có mốc). |
-| POST /api/users | fullName, email, role → User. Tạo lời mời nội bộ, đăng nhập qua Access. |
+| POST /api/users | fullName, email, role → User. Tạo hồ sơ nội bộ. Admin được cấp thông tin đăng nhập ngoài luồng qua D1. |
 | PATCH /api/users/{id} | role, isActive (ít nhất một trường) → User. Không hạ/khóa Admin hoạt động cuối. |
 | POST /api/users/{id}/commissions | rateBp và effectiveFrom (YYYY-MM-DD) → id, staffId, rateBp, effectiveFrom. Từ ngày nghiệp vụ hiện tại trở đi, duy nhất theo người và ngày. |
 
@@ -21,7 +21,7 @@ Xem [OpenAPI đợt 3](api-phase3.openapi.yaml). Bản thử tiếp tục dùng 
 - Doanh thu, số lần làm và hoa hồng tính trên bill đã duyệt theo ngày nghiệp vụ Việt Nam, kể cả khi duyệt sau vài ngày. Cọc đã nằm trong tổng bill thử. Tiền mặt và chuyển khoản là phân loại tổng bill. Nhân viên gần nhất lấy từ bill có hiệu lực mới nhất, gồm bill đang chờ. Nguồn và nhãn hủy lấy từ lịch gần nhất kể cả lịch hủy.
 - Hoa hồng dùng mức có hiệu lực vào ngày từng bill, làm tròn nửa đồng lên từng bill bằng số nguyên. Tỷ lệ hiển thị trong bảng lương là tỷ lệ ở cuối kỳ. Tài khoản chưa có mốc dùng 0 điểm cơ bản. Mức cùng ngày hiệu lực trả `COMMISSION_CONFLICT`; gửi lại cùng yêu cầu đã nhận sẽ trả kết quả cũ. Cột mốc áp dụng không hỗ trợ ghi lùi ngày.
 - Lương tháng mẫu lấy mức tháng tại cuối kỳ. Nếu cuối kỳ dùng công ngày, cộng mức ngày hiệu lực của mỗi ngày có ít nhất một bill đã duyệt, tối đa một lần mỗi ngày. Báo cáo ngày dùng công ngày của ngày có bill duyệt và không phân bổ lương tháng. Trừ các khoản phạt có ngày thuộc kỳ đúng một lần. Chưa có chấm công, khóa kỳ hoặc tuyến chỉnh lương cơ bản và khoản phạt. Các giá trị thử chỉ phục vụ đối soát trước khi chốt nghiệp vụ.
-- Tạo tài khoản cấp quyền nội bộ, giữ bước cấp quyền Access và liên kết email đã xác minh khi đăng nhập. D1 khóa thao tác bỏ Admin hoạt động cuối, kể cả hai yêu cầu đồng thời. Lưu nhật ký, khóa yêu cầu và thay đổi trong cùng giao dịch. API trả `X-Request-ID`. Ghi cùng nguồn, giới hạn 120 yêu cầu ghi mỗi Admin mỗi phút và trả `Retry-After` với 429. [Giao dịch D1 batch](https://developers.cloudflare.com/d1/worker-api/d1-database/)
+- Tạo hồ sơ cấp quyền nội bộ. Xem [quy trình cấp thông tin đăng nhập cho Admin](backend.md#khởi-tạo-và-đổi-mật-khẩu-admin). D1 khóa thao tác bỏ Admin hoạt động cuối, kể cả hai yêu cầu đồng thời. Lưu nhật ký, khóa yêu cầu và thay đổi trong cùng giao dịch. API trả `X-Request-ID`. Ghi cùng nguồn, giới hạn 120 yêu cầu ghi mỗi Admin mỗi phút và trả `Retry-After` với 429. [Giao dịch D1 batch](https://developers.cloudflare.com/d1/worker-api/d1-database/)
 
 ## Chạy thử và đối soát
 

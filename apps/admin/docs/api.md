@@ -1,6 +1,6 @@
 # Hợp đồng API Admin v1
 
-Quy ước để React dùng chung bộ dữ liệu giả và Pages Functions. Xem [OpenAPI đợt nền](api-foundation.openapi.yaml) cho các tuyến đã triển khai và [hướng dẫn kiểm thử phiên](backend.md).
+Quy ước để React dùng chung bộ dữ liệu giả và Pages Functions. Xem [OpenAPI đợt nền](api-foundation.openapi.yaml) cho các tuyến nghiệp vụ, [OpenAPI xác thực](api-auth.openapi.yaml) cho đăng nhập và đăng xuất, và [hướng dẫn kiểm thử phiên](backend.md).
 
 React → /api cùng nguồn → kiểm tra phiên và quyền → D1. Ảnh đi qua API máy chủ. Bản thử dùng R2 riêng hoặc chọn Drive qua BILL_IMAGE_BACKEND=drive. Khi chọn Drive mà thiếu cấu hình, máy chủ không chuyển sang R2. Quyền Drive thật còn chờ xác nhận. D1 giữ quan hệ và trạng thái để có thể tiếp tục khi mạng gián đoạn.
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { issuer, setup } from './admin-test-harness.mjs';
+import { setup } from './admin-test-harness.mjs';
 import * as imageStores from './images.ts';
 
 const photo = readFileSync(new URL('../src/demo-assets/bill-1.webp', import.meta.url));
@@ -125,7 +125,6 @@ test('Drive 409 requires checking the reserved file before marking ready', async
 
 test('private CSV exports use list filters, neutralize formulas and audit only authorized exports', async (t) => {
   const { api, sqlite } = setup(t);
-  sqlite.prepare("UPDATE users SET identity_issuer = ?, identity_sub = id WHERE id IN ('u1','u2')").run(issuer);
   sqlite.prepare("UPDATE customers SET full_name = ?, phone_raw = ? WHERE id = ?").run('=14+2,"mẫu"', '+84 000 000 001', 'c1');
 
   for (const path of ['/bills.csv', '/customers.csv']) {

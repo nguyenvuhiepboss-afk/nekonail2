@@ -1,4 +1,5 @@
-import type { IdentityVerifier } from './access.ts';
+import { changePassword, login, readSession, revokeSession, sessionCleared } from './auth.ts';
+import { loginPage } from './login-page.ts';
 import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, BillFilter, PageFilter } from './d1.ts';
 
@@ -11,7 +12,6 @@ import type { Phase2Options } from './phase2.ts';
 export async function handleAdminRequest(
   request: Request,
   db: AdminDatabase | undefined,
-  verify: IdentityVerifier,
   next: () => Promise<Response>,
   options: Phase2Options = {},
 ): Promise<Response> {
@@ -24,24 +24,65 @@ export async function handleAdminRequest(
       ? Response.json({ error: { code, message, requestId, ...details } }, { status, headers })
       : new Response(message, { status, headers });
 
-  async function respond() {
-    const identity = await verify(request);
-    if (!identity) return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
-    if (!db) throw new Error('D1 binding is required');
+  const isLoginPage = path === '/login';
+  const loginApi = path === '/api/auth/login';
+  const logoutApi = path === '/api/auth/logout';
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
 
-    const isRead = request.method === 'GET' || request.method === 'HEAD';
+  async function respond() {
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      return error(403, 'FORBIDDEN', 'Cần kết nối HTTPS.');
+    }
     const fetchSite = request.headers.get('Sec-Fetch-Site');
-    if (!isRead && (request.headers.get('Origin') !== url.origin || (fetchSite && fetchSite !== 'same-origin'))) {
+    const invalidOrigin = !isRead
+      && (request.headers.get('Origin') !== url.origin || (fetchSite && fetchSite !== 'same-origin'));
+    if ((isLoginPage || loginApi || logoutApi) && invalidOrigin) {
       return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
+    }
+    if (isLoginPage && isRead) return loginPage(200, '', undefined, url.searchParams.get('reason') === 'password-changed');
+    if (url.pathname === '/login.css' && isRead) return next();
+
+    if ((isLoginPage || loginApi || logoutApi) && request.method !== 'POST') {
+      const allow = isLoginPage ? 'GET, HEAD, POST' : 'POST';
+      return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: allow });
+    }
+    if (!db) throw new Error('D1 binding is required');
+    const now = Math.floor((options.now?.() ?? new Date()).getTime() / 1000);
+    if (isLoginPage || loginApi) {
+      const { cookie, userId } = await login(request, db, now, isLoginPage);
+      console.info(JSON.stringify({ event: 'admin_login', userId, requestId }));
+      const headers = { 'Set-Cookie': cookie };
+      return isLoginPage
+        ? new Response(null, { status: 303, headers: { ...headers, Location: '/' } })
+        : Response.json({ data: { authenticated: true } }, { headers });
+    }
+    if (logoutApi) {
+      await revokeSession(request, db);
+      return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
+    }
+
+    const user = await readSession(request, db, now);
+    if (!user) {
+      if (isRead && ['', '/index.html'].includes(path)) {
+        return new Response(null, { status: 303, headers: { Location: '/login' } });
+      }
+      return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
+    }
+    if (user.role !== 'admin' || !user.isActive) {
+      return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    }
+    if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
+
+    if (path === '/api/auth/password') {
+      if (request.method !== 'POST') {
+        return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
+      }
+      await changePassword(request, db, user.id, now);
+      console.info(JSON.stringify({ event: 'admin_password_changed', userId: user.id, requestId }));
+      return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
     }
 
     const repository = new AdminRepository(db);
-    let user = await repository.findActiveUserByIdentity(identity.issuer, identity.subject);
-    if (!user && identity.emailVerified && request.method === 'GET') {
-      await repository.linkInvitedAdmin(identity.issuer, identity.subject, identity.email);
-      user = await repository.findActiveUserByIdentity(identity.issuer, identity.subject);
-    }
-    if (user?.role !== 'admin') return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     if (!isApi) return next();
     if (options.phase2) {
       if (path === '/api/bills.csv' || path === '/api/customers.csv') {
@@ -94,10 +135,14 @@ export async function handleAdminRequest(
     response = await respond();
   } catch (failure) {
     if (failure instanceof ApiProblem) {
-      response = error(failure.status, failure.code, failure.message, failure.headers, failure.details);
+      response = isLoginPage
+        ? loginPage(failure.status, failure.code, failure.headers)
+        : error(failure.status, failure.code, failure.message, failure.headers, failure.details);
     } else {
       console.error(JSON.stringify({ event: 'admin_request_failed', code: 'UNAVAILABLE', requestId }));
-      response = error(503, 'UNAVAILABLE', 'Dịch vụ tạm thời không khả dụng.');
+      response = isLoginPage
+        ? loginPage(503, 'UNAVAILABLE')
+        : error(503, 'UNAVAILABLE', 'Dịch vụ tạm thời không khả dụng.');
     }
   }
   const secured = new Response(request.method === 'HEAD' ? null : response.body, response);

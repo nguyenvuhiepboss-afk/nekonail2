@@ -1,0 +1,44 @@
+const messages: Record<string, string> = {
+  VALIDATION: 'Kiểm tra tên đăng nhập và mật khẩu rồi thử lại.',
+  INVALID_CREDENTIALS: 'Tên đăng nhập hoặc mật khẩu không đúng.',
+  LOGIN_THROTTLED: 'Quá nhiều lần đăng nhập. Vui lòng đợi 15 phút rồi thử lại.',
+  TOO_LARGE: 'Thông tin đăng nhập quá dài. Vui lòng kiểm tra rồi thử lại.',
+  UNAVAILABLE: 'Dịch vụ tạm thời không khả dụng. Vui lòng thử lại.',
+};
+
+export function loginPage(status = 200, code = '', headers?: HeadersInit, passwordChanged = false) {
+  const resultHeaders = new Headers(headers);
+  resultHeaders.set('Content-Type', 'text/html; charset=utf-8');
+  const message = Object.hasOwn(messages, code) ? messages[code] : '';
+  return new Response(`<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Đăng nhập · Neko Nail</title>
+  <link rel="stylesheet" href="/login.css">
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">N</span>
+      <span>NEKO NAIL<small>QUẢN LÝ CỬA HÀNG</small></span>
+    </div>
+    <h1>Đăng nhập</h1>
+    ${message ? `<p class="notice error" role="alert">${message}</p>` : ''}
+    ${passwordChanged ? '<p class="notice" role="status">Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.</p>' : ''}
+    <form action="/login" method="post">
+      <div class="field">
+        <label for="username">Tên đăng nhập</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+      </div>
+      <div class="field">
+        <label for="password">Mật khẩu</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required>
+      </div>
+      <button type="submit">Đăng nhập</button>
+    </form>
+  </main>
+</body>
+</html>`, { status, headers: resultHeaders });
+}

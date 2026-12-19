@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { handleAdminRequest } from '../server/api.ts';
+import { seedAdminTestSession } from '../server/admin-test-harness.mjs';
 
 const base = process.env.API_URL ?? 'http://127.0.0.1:4178';
 const executablePath = process.env.CHROMIUM_PATH;
-const issuer = 'https://identity.example.invalid';
 const fixedTime = new Date('2026-12-21T03:00:00Z');
 const photos = [1, 2].map((index) =>
   fileURLToPath(
@@ -30,10 +30,11 @@ function fixture(interruptAfterStore) {
   sqlite
     .prepare(
       `INSERT INTO users
-    (id, full_name, email_normalized, identity_issuer, identity_sub, role)
-    VALUES ('admin2', 'Quản trị thử', 'admin2@example.invalid', ?, 'second-admin', 'admin')`,
+    (id, full_name, email_normalized, role)
+    VALUES ('admin2', 'Quản trị thử', 'admin2@example.invalid', 'admin')`,
     )
-    .run(issuer);
+    .run();
+  const sessions = new Map(['u0', 'admin2'].map((id) => [id, seedAdminTestSession(sqlite, id, fixedTime)]));
   const prepare = (sql, params = []) => {
     const rows = () => sqlite.prepare(sql).all(...params);
     return {
@@ -82,11 +83,12 @@ function fixture(interruptAfterStore) {
       return value;
     },
   };
-  async function attach(page, subject) {
+  async function attach(page, userId) {
     await page.route('**/api/**', async (route) => {
       const input = route.request();
       const method = input.method();
       const headers = new Headers(await input.allHeaders());
+      headers.set('Cookie', sessions.get(userId));
       const body = input.postDataBuffer() ?? undefined;
       const request = new Request(input.url(), { method, headers, body });
       const path = new URL(input.url()).pathname;
@@ -103,7 +105,6 @@ function fixture(interruptAfterStore) {
       const response = await handleAdminRequest(
         request,
         db,
-        async () => ({ issuer, subject, email: '', emailVerified: false }),
         async () => new Response(null, { status: 404 }),
         { phase2: true, images, now: () => fixedTime },
       );
@@ -166,7 +167,7 @@ try {
       page.setDefaultTimeout(8_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await data.attach(page, 'demo-admin');
+      await data.attach(page, 'u0');
       await page.goto(base);
       await page.getByRole('button', { name: 'Thêm lịch hẹn' }).tap();
       const customer = `Khách thử ${width}`;
@@ -267,7 +268,7 @@ try {
       const other = await otherContext.newPage();
       await other.clock.setFixedTime(fixedTime);
       other.setDefaultTimeout(8_000);
-      await data.attach(other, 'second-admin');
+      await data.attach(other, 'admin2');
       await other.goto(base);
       await other
         .getByRole('button', { name: new RegExp(`#NK-.*${customer}`) })

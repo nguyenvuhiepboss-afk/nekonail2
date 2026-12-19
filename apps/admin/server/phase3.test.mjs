@@ -88,12 +88,11 @@ test('concurrent Admin deactivations cannot remove the last active Admin', async
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM users WHERE role = 'admin' AND is_active = 1").get().n, 1);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'user.update'").get().n, 1);
   const lockedSubject = results[0].status === 200 ? 'demo-admin' : 'admin-two';
-  assert.equal((await api('/reports/payroll?from=2026-12-20&to=2026-12-20', 'GET', undefined, undefined, lockedSubject)).status, 403);
+  assert.equal((await api('/reports/payroll?from=2026-12-20&to=2026-12-20', 'GET', undefined, undefined, lockedSubject)).status, 401);
 });
 
 test('settings and phase 3 data are limited to authenticated active Admins', async (t) => {
-  const { api, sqlite } = setup(t);
-  sqlite.exec("UPDATE users SET identity_issuer = 'https://identity.example.invalid', identity_sub = id WHERE id IN ('u1', 'u2')");
+  const { api } = setup(t);
   assert.equal((await api('/store')).data.name, 'Neko Nail');
   const list = await api('/users?limit=1');
   assert.equal(list.data.items.length, 1);

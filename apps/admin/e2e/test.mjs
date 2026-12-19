@@ -75,7 +75,7 @@ try {
   await page.route('**/api/me', route => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } }));
   await page.goto(api);
   await page.getByRole('heading', { name: 'Cần đăng nhập' }).waitFor();
-  assert.equal(await page.getByRole('link', { name: 'Đăng nhập' }).getAttribute('href'), '/');
+  assert.equal(await page.getByRole('link', { name: 'Đăng nhập' }).getAttribute('href'), '/login');
   console.log('PASS phiên giả lập 401 và liên kết đăng nhập');
   await page.close();
 } finally { await browser.close(); }

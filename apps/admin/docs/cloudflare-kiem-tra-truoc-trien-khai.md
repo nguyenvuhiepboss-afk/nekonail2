@@ -1,5 +1,7 @@
 # Kiểm tra Cloudflare trước khi triển khai Neko Nail Admin
 
+Tài liệu lưu kết quả khảo sát trước bản đăng nhập bằng mật khẩu. Dùng [báo cáo nghiệm thu và hướng dẫn backend hiện tại](cloudflare-preview.md) để triển khai.
+
 Kiểm tra bằng các truy vấn chỉ đọc ngày 19/12/2026 UTC. Phạm vi gồm kết nối Javis, tài khoản Cloudflare quản lý `nekonail.vn`, DNS, Pages, Workers, D1 và trạng thái PR. Lượt này không tạo tài nguyên, triển khai hay sửa DNS.
 
 ## Kết quả kiểm tra

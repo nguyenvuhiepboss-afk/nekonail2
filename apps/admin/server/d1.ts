@@ -247,26 +247,6 @@ export class AdminRepository {
     this.db = db;
   }
 
-  async findActiveUserByIdentity(issuer: string, subject: string): Promise<User | null> {
-    const row = await this.db.prepare(`
-      SELECT id, full_name AS fullName, email_normalized AS email, role, is_active AS isActive
-      FROM users
-      WHERE identity_issuer = ? AND identity_sub = ? AND is_active = 1
-    `).bind(issuer, subject).first<UserRow>();
-    return row && { ...row, isActive: row.isActive === 1 };
-  }
-
-  async linkInvitedAdmin(issuer: string, subject: string, email: string): Promise<void> {
-    await this.db.prepare(`
-      UPDATE users
-      SET identity_issuer = ?, identity_sub = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE email_normalized = ? AND role = 'admin' AND is_active = 1
-        AND identity_issuer IS NULL AND identity_sub IS NULL
-        AND NOT EXISTS (SELECT 1 FROM users WHERE identity_issuer = ? AND identity_sub = ?)
-      RETURNING id
-    `).bind(issuer, subject, email, issuer, subject).first<{ id: string }>();
-  }
-
   async getStore() {
     return this.db.prepare(`
       SELECT id, name, address, open_time AS openTime, close_time AS closeTime, timezone
