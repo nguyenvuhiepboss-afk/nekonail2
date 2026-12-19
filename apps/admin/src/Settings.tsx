@@ -9,9 +9,11 @@ import {
   type User,
 } from './model';
 import type { Demo } from './useDemo';
-import { Empty, Field, Heading } from './ui';
+import { Dialog, Empty, Field, Heading } from './ui';
 import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import {
+  ApiError,
+  changeAdminPassword,
   getStore,
   getUsers,
   type AccountChange,
@@ -38,6 +40,8 @@ export default function Settings({
   openAccount: () => void;
   notify: (message: string) => void;
 }) {
+  const [passwordOpen, setPasswordOpen] = useState(false);
+
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
     const staff = users.filter((user) => user.role === 'staff' && user.isActive);
@@ -121,12 +125,86 @@ export default function Settings({
         ))}
       </div>
       {session ? (
-        <div className="section-head">
-          <p className="note">Môi trường thử dành cho Quản trị.</p>
-          <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
-        </div>
+        <>
+          <div className="session-actions">
+            <button className="secondary" type="button" onClick={() => setPasswordOpen(true)}>Đổi mật khẩu</button>
+            <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
+          </div>
+          {passwordOpen && (
+            <Dialog title="Đổi mật khẩu" onClose={() => setPasswordOpen(false)}>
+              <PasswordForm session={session} />
+            </Dialog>
+          )}
+        </>
       ) : <p className="note">Tài khoản mẫu chỉ tồn tại trong phiên xem này.</p>}
     </section>
+  );
+}
+
+function PasswordForm({ session }: { session: AdminReadSession }) {
+  const action = useFormAction();
+
+  return (
+    <form method="post" aria-busy={action.busy} onChange={() => action.setError('')} onSubmit={(event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      void action.run(async () => {
+        const fields = new FormData(form);
+        const current = String(fields.get('currentPassword') ?? '');
+        const next = String(fields.get('newPassword') ?? '');
+        if ([...next].length < 15 || new TextEncoder().encode(next).length > 256) {
+          action.setError('Mật khẩu mới cần ít nhất 15 ký tự và tối đa 256 byte UTF-8.');
+          return;
+        }
+        if (current === next) {
+          action.setError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+          return;
+        }
+        if (next !== fields.get('confirmation')) {
+          action.setError('Hai ô mật khẩu mới chưa khớp.');
+          return;
+        }
+        try {
+          await changeAdminPassword(current, next, session.signal);
+          form.reset();
+          window.location.replace('/login?reason=password-changed');
+        } catch (error) {
+          if (session.signal.aborted) return;
+          if (error instanceof ApiError && [401, 403].includes(error.status)) {
+            session.revoke(error);
+            return;
+          }
+          if (error instanceof ApiError && error.code === 'INVALID_CURRENT_PASSWORD') {
+            action.setError('Mật khẩu hiện tại không đúng.');
+          } else if (error instanceof ApiError && error.status === 429) {
+            action.setError('Quá nhiều lần thử đổi mật khẩu. Vui lòng đợi 15 phút rồi thử lại.');
+          } else if (error instanceof ApiError && error.code === 'VALIDATION') {
+            action.setError('Vui lòng kiểm tra yêu cầu mật khẩu và thử lại.');
+          } else {
+            action.setError('Chưa xác nhận được kết quả. Nếu phiên đã kết thúc, hãy thử đăng nhập bằng mật khẩu mới.');
+          }
+        }
+      });
+    }}>
+      <p className="note" id="password-requirements">
+        Dùng ít nhất 15 ký tự và tối đa 256 byte UTF-8. Sau khi đổi, mọi thiết bị sẽ cần đăng nhập lại.
+      </p>
+      <fieldset className="form-fields" disabled={action.busy}>
+        <Field label="Mật khẩu hiện tại">
+          <input type="password" name="currentPassword" autoComplete="current-password" maxLength={256} required />
+        </Field>
+        <Field label="Mật khẩu mới">
+          <input type="password" name="newPassword" autoComplete="new-password" maxLength={256} aria-describedby="password-requirements" required />
+        </Field>
+        <Field label="Nhập lại mật khẩu mới">
+          <input type="password" name="confirmation" autoComplete="new-password" maxLength={256} required />
+        </Field>
+      </fieldset>
+      {action.error && <p className="form-error" role="alert">{action.error}</p>}
+      <button className="primary full" type="submit" disabled={action.busy}>
+        {action.busy ? 'Đang đổi mật khẩu…' : 'Lưu mật khẩu mới'}
+      </button>
+    </form>
   );
 }
 

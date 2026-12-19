@@ -6,6 +6,7 @@ import {
   getAdmin,
   getStaff,
   getWorkspace,
+  revokeAdminSession,
   type StaffMember,
   type WorkspaceData,
 } from './adminApi';
@@ -14,7 +15,7 @@ import { localDay } from './model';
 import { useAdminActions } from './useAdminActions';
 
 type Status =
-  | { kind: 'loading' | 'signedOut' }
+  | { kind: 'loading' | 'signingOut' | 'logoutFailed' }
   | {
       kind: 'ready';
       user: User;
@@ -30,6 +31,8 @@ export default function AccessWorkspace() {
   const [attempt, setAttempt] = useState(0);
   const request = useRef<AbortController>(null);
   const currentUser = useRef<string | undefined>(undefined);
+  const hasOpened = useRef(false);
+  const sessionHeading = useRef<HTMLHeadingElement>(null);
   const phase2 = useRef(false);
   const refreshRequest = useRef(0);
 
@@ -102,6 +105,7 @@ export default function AccessWorkspace() {
           const data = await getWorkspace(signal, phase2.current);
           if (!signal.aborted) {
             currentUser.current = user.id;
+            hasOpened.current = true;
             setStatus({ kind: 'ready', user, data, staff, signal });
           }
         } catch (error) {
@@ -155,9 +159,18 @@ export default function AccessWorkspace() {
 
   function logout() {
     request.current?.abort();
-    flushSync(() => setStatus({ kind: 'signedOut' }));
-    window.location.replace('/cdn-cgi/access/logout');
+    flushSync(() => setStatus({ kind: 'signingOut' }));
+    void revokeAdminSession().then(
+      () => window.location.replace('/login'),
+      () => setStatus({ kind: 'logoutFailed' }),
+    );
   }
+
+  useEffect(() => {
+    if (status.kind === 'error' || status.kind === 'logoutFailed') {
+      sessionHeading.current?.focus();
+    }
+  }, [status.kind]);
 
   if (status.kind === 'ready') {
     return (
@@ -174,41 +187,53 @@ export default function AccessWorkspace() {
 
   const error = status.kind === 'error' ? status.error : undefined;
   const code = error instanceof ApiError ? error.status : undefined;
-  const signedOut = code === 401 || status.kind === 'signedOut';
+  const signedOut = code === 401;
   const denied = code === 403;
+  const logoutFailed = status.kind === 'logoutFailed';
   const loading = status.kind === 'loading';
+  const signingOut = status.kind === 'signingOut';
   return (
     <main className="session-main">
       <Brand />
       <div className="card pad session-card">
-        <h1>
+        <h1 ref={sessionHeading} tabIndex={-1}>
           {loading
             ? 'Đang mở Neko Nail'
-            : signedOut
-              ? 'Cần đăng nhập'
-              : denied
-                ? 'Cần quyền Quản trị'
-                : 'Chưa tải được dữ liệu'}
+            : signingOut
+              ? 'Đang đăng xuất'
+              : signedOut
+                ? 'Cần đăng nhập'
+                : denied
+                  ? 'Cần quyền Quản trị'
+                  : logoutFailed
+                    ? 'Chưa đăng xuất được'
+                    : 'Chưa tải được dữ liệu'}
         </h1>
         {loading ? (
           <p role="status">Đang kiểm tra phiên và tải lịch hẹn, bill…</p>
+        ) : signingOut ? (
+          <p role="status">Đang thu hồi phiên đăng nhập…</p>
         ) : (
           <>
             <p role="alert">
               {signedOut
-                ? 'Đăng nhập qua Cloudflare Access để tiếp tục.'
+                ? hasOpened.current
+                  ? 'Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại để tiếp tục.'
+                  : 'Đăng nhập để tiếp tục.'
                 : denied
                   ? 'Tài khoản hiện tại chưa có quyền Quản trị đang hoạt động.'
-                  : 'Kết nối máy chủ gặp lỗi. Vui lòng thử lại.'}
+                  : logoutFailed
+                    ? 'Chưa xác nhận được việc thu hồi phiên. Vui lòng thử lại.'
+                    : 'Kết nối máy chủ gặp lỗi. Vui lòng thử lại.'}
             </p>
             {error instanceof ApiError && error.requestId && (
               <p className="note">Mã yêu cầu {error.requestId}</p>
             )}
             {signedOut ? (
-              <a className="primary" href="/">
+              <a className="primary" href="/login">
                 Đăng nhập
               </a>
-            ) : denied ? (
+            ) : denied || logoutFailed ? (
               <button className="primary" type="button" onClick={logout}>
                 Đăng xuất
               </button>

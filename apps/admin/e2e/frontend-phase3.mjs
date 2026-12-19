@@ -3,9 +3,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright';
 import { handleAdminRequest } from '../server/api.ts';
+import { seedAdminTestSession } from '../server/admin-test-harness.mjs';
 
 const base = process.env.API_URL ?? 'http://127.0.0.1:4178';
-const issuer = 'https://identity.example.invalid';
 const now = new Date('2026-12-19T05:00:00Z');
 
 function fixture() {
@@ -36,6 +36,7 @@ function fixture() {
   };
   return {
     sqlite,
+    cookie: seedAdminTestSession(sqlite, 'u0', now),
     db: {
       prepare,
       async batch(statements) {
@@ -63,7 +64,7 @@ try {
       hasTouch: true,
       reducedMotion: 'reduce',
     });
-    const { db, sqlite } = fixture();
+    const { db, sqlite, cookie } = fixture();
     try {
       const page = await context.newPage();
       await page.clock.setFixedTime(now);
@@ -85,8 +86,9 @@ try {
         if (url.searchParams.has('limit') && /^\/api\/(customers|users|reports\/payroll)\b/.test(url.pathname))
           url.searchParams.set('limit', '1');
         const creatingAccount = url.pathname === '/api/users' && input.method() === 'POST';
-        const headers = await input.allHeaders();
-        if (creatingAccount) accountKeys.push(headers['idempotency-key']);
+        const headers = new Headers(await input.allHeaders());
+        headers.set('Cookie', cookie);
+        if (creatingAccount) accountKeys.push(headers.get('Idempotency-Key'));
         const request = new Request(url, {
           method: input.method(),
           headers,
@@ -95,7 +97,6 @@ try {
         const response = await handleAdminRequest(
           request,
           db,
-          async () => ({ issuer, subject: 'demo-admin', email: '', emailVerified: false }),
           async () => new Response(null, { status: 404 }),
           { phase2: true, now: () => now },
         );

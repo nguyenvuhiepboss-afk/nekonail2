@@ -1,0 +1,173 @@
+openapi: 3.1.0
+info:
+  title: Neko Nail Admin Authentication
+  version: 1.0.0
+  description: Phiên Admin có hạn tuyệt đối 8 giờ. Phản hồi có X-Request-ID và Cache-Control private, no-store. Máy chủ kiểm tra Origin cùng nguồn và Sec-Fetch-Site khi trình duyệt gửi. Client chỉ thử lại 429 sau Retry-After.
+paths:
+  /api/auth/login:
+    post:
+      operationId: loginAdmin
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  description: Sau khi bỏ khoảng trắng ở hai đầu và chuẩn hóa chữ thường, tên dài 3–64 ký tự ASCII, bắt đầu bằng chữ hoặc số, cho phép dấu chấm, gạch dưới và gạch nối.
+                password:
+                  type: string
+                  format: password
+                  minLength: 15
+                  maxLength: 256
+                  description: Giới hạn 256 byte UTF-8.
+      responses:
+        '200':
+          description: Đã xác thực và cấp phiên mới
+          headers:
+            Set-Cookie:
+              description: Cookie __Host-neko_admin có Secure, HttpOnly, SameSite=Strict, Path=/ và Max-Age=28800
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [authenticated]
+                    properties:
+                      authenticated: { const: true }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413':
+          description: Nội dung JSON vượt 16 KiB
+          content: &errorContent
+            application/json:
+              schema: { $ref: './api-foundation.openapi.yaml#/components/schemas/Error' }
+        '422':
+          description: Nội dung hoặc kiểu dữ liệu không hợp lệ
+          content: *errorContent
+        '429':
+          description: Vượt hạn mức theo tài khoản hoặc IP trong cửa sổ 15 phút
+          headers:
+            Retry-After:
+              schema: { type: integer, const: 900 }
+          content: *errorContent
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/auth/logout:
+    post:
+      operationId: logoutAdmin
+      security:
+        - AdminSession: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Phiên hiện tại đã được thu hồi hoặc đã không còn tồn tại
+          headers:
+            Set-Cookie:
+              description: Xóa cookie phiên tại hostname hiện tại, Max-Age=0
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [authenticated]
+                    properties:
+                      authenticated: { const: false }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/auth/password:
+    post:
+      operationId: changeAdminPassword
+      description: Xác minh mật khẩu hiện tại của Admin đang đăng nhập. Cập nhật thông tin xác thực và thu hồi mọi phiên của tài khoản trong cùng một thao tác D1. Hạn mức thử đổi mật khẩu tách khỏi hạn mức đăng nhập.
+      security:
+        - AdminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: &password
+                  type: string
+                  format: password
+                  minLength: 15
+                  maxLength: 256
+                  description: Giới hạn 256 byte UTF-8. Mật khẩu mới phải khác mật khẩu hiện tại.
+                newPassword: *password
+      responses:
+        '200':
+          description: Đã đổi mật khẩu và thu hồi mọi phiên
+          headers:
+            Set-Cookie:
+              description: Xóa cookie phiên tại hostname hiện tại, Max-Age=0
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [authenticated]
+                    properties:
+                      authenticated: { const: false }
+        '401':
+          description: Phiên đã hết hạn hoặc bị thu hồi
+          content: *errorContent
+        '403':
+          description: Nguồn yêu cầu không hợp lệ hoặc tài khoản không có quyền Admin đang hoạt động
+          content: *errorContent
+        '413':
+          description: Nội dung JSON vượt 16 KiB
+          content: *errorContent
+        '422':
+          description: VALIDATION nếu dữ liệu không hợp lệ, INVALID_CURRENT_PASSWORD nếu mật khẩu hiện tại không đúng
+          content: *errorContent
+        '429':
+          description: Vượt hạn mức đổi mật khẩu theo tài khoản hoặc IP trong cửa sổ 15 phút
+          headers:
+            Retry-After:
+              schema: { type: integer, const: 900 }
+          content: *errorContent
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    AdminSession: { type: apiKey, in: cookie, name: __Host-neko_admin }
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+  responses:
+    InvalidCredentials:
+      description: Tên hoặc mật khẩu sai, hoặc tài khoản không được phép đăng nhập
+      content: *errorContent
+    Forbidden:
+      description: Nguồn yêu cầu không hợp lệ
+      content: *errorContent
+    Unavailable:
+      description: Dịch vụ hoặc D1 tạm thời không khả dụng
+      content: *errorContent

@@ -1,12 +1,9 @@
-import { cloudflareAccessVerifier } from '../server/access.ts';
 import { handleAdminRequest } from '../server/api.ts';
 import { idPattern } from '../server/http.ts';
 import { googleDriveImages, r2PreviewImages } from '../server/images.ts';
 
 interface Env {
   DB?: D1Database;
-  ACCESS_ISSUER?: string;
-  ACCESS_AUDIENCE?: string;
   ADMIN_PHASE2_DEMO?: string;
   PREVIEW_BILL_IMAGES?: R2Bucket;
   BILL_IMAGE_BACKEND?: string;
@@ -35,7 +32,6 @@ export const onRequest: PagesFunction<Env> = ({ request, env, next }) => {
   return handleAdminRequest(
     request,
     env.DB,
-    (incoming) => cloudflareAccessVerifier(env.ACCESS_ISSUER, env.ACCESS_AUDIENCE)(incoming),
     () => next(),
     { phase2, images: phase2 ? previewImageStore(env) : undefined },
   );

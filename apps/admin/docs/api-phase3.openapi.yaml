@@ -6,7 +6,7 @@ info:
 servers:
   - url: /api
 security:
-  - Access: []
+  - AdminSession: []
 paths:
   /customers:
     get:
@@ -206,7 +206,7 @@ paths:
         default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
-    Access: { type: apiKey, in: cookie, name: CF_Authorization }
+    AdminSession: { type: apiKey, in: cookie, name: __Host-neko_admin }
   parameters:
     Id: { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     From: { name: from, in: query, required: true, schema: { type: string, format: date } }

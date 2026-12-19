@@ -12,7 +12,7 @@ const admin = {
 const requestId = '10000000-1000-4000-8000-100000000001';
 const json = (data) => Response.json({ data });
 
-test('admin requests use same-origin session and never follow an Access redirect', async (t) => {
+test('admin requests use same-origin session and never follow an authentication redirect', async (t) => {
   const { signal } = new AbortController();
   let response = json(admin);
   t.mock.method(globalThis, 'fetch', async (path, options) => {

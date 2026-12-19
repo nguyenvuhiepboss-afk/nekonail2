@@ -1866,6 +1866,13 @@ dialog.modal:not([open]) {
   text-decoration: none;
 }
 
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
 .form-fields {
   min-inline-size: 0;
   padding: 0;

@@ -9,11 +9,12 @@ npm run dev --prefix apps/admin
 
 Vite in địa chỉ xem thử trong terminal. Lệnh `dev` mở bản mẫu với dữ liệu tổng hợp và thao tác ghi trong bộ nhớ.
 
-Để tạo bản đợt 1 kết nối API, chạy `npm run build --prefix apps/admin`. Dùng thư mục `dist/` với Pages Functions và Cloudflare Access trên cùng hostname theo [hướng dẫn Preview](backend.md#cấu-hình-và-nghiệm-thu-preview-thật). Vite Preview chỉ phục vụ tệp tĩnh. Muốn kiểm thử phiên và dữ liệu thật cần Pages Functions, D1 thử và một tài khoản Admin thử được cấp trước.
+Để tạo bản đợt 1 kết nối API, chạy `npm run build --prefix apps/admin`. Dùng thư mục `dist/` với Pages Functions và phiên Admin trên cùng hostname theo [hướng dẫn Preview](backend.md#cấu-hình-và-nghiệm-thu-preview-thật). Vite Preview chỉ phục vụ tệp tĩnh. Muốn kiểm thử phiên và dữ liệu thật cần Pages Functions, D1 thử và một tài khoản Admin thử được cấp trước.
 
 ## Đọc dữ liệu và phiên Admin
 
-- `src/AccessWorkspace.tsx` kiểm tra `GET /api/me` trước khi mở ứng dụng. Khi phiên hết hạn, nút **Đăng nhập** vào lại trang qua Cloudflare Access. Khi API trả 403, cần tài khoản có quyền Admin đang hoạt động. **Đăng xuất** trong Cài đặt xóa giao diện và chuyển tới `/cdn-cgi/access/logout` cùng hostname. Quay lại thẻ hoặc khôi phục từ lịch sử trình duyệt sẽ kiểm tra lại phiên. [Quản lý phiên Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)
+- `src/AccessWorkspace.tsx` kiểm tra `GET /api/me` trước khi mở ứng dụng. Khi phiên hết hạn, nút **Đăng nhập** mở trang `/login`. Khi API trả 403, cần tài khoản có quyền Admin đang hoạt động. **Đăng xuất** trong Cài đặt xóa giao diện, gọi `POST /api/auth/logout` rồi mở `/login` sau khi D1 thu hồi phiên. Quay lại thẻ hoặc khôi phục từ lịch sử trình duyệt sẽ kiểm tra lại phiên. [Hợp đồng xác thực](api-auth.openapi.yaml)
+- `/login` phục vụ biểu mẫu HTML cùng nguồn, dùng được bằng bàn phím và trình quản lý mật khẩu. **Cài đặt → Đổi mật khẩu** gọi `POST /api/auth/password` với mật khẩu hiện tại và mật khẩu mới. Khi đổi thành công, D1 thu hồi mọi phiên của Admin và ứng dụng yêu cầu đăng nhập lại. Phiên dùng cookie HttpOnly. Tham khảo [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#require-current-credentials-for-sensitive-account-changes).
 - `src/adminApi.ts` tải các trang lịch đang giữ và bill chờ hoặc đã duyệt, dùng ID làm khóa liên kết. Hôm nay, Lịch hẹn, Bill và các số liệu đọc trong Báo cáo lấy từ tập dữ liệu này. Chi tiết bill lấy riêng theo ID, có trạng thái tải, thử lại và thông báo bill không khả dụng. Lỗi máy chủ hiển thị mã yêu cầu nếu API trả mã.
 - `src/{App,Bills,Calendar,Home,Reports,Settings,ui}.tsx` dùng chung bố cục giữa hai chế độ. Bản API hiển thị tài khoản hiện tại. Báo cáo tạm tính trên các bill đã duyệt, lịch sử khách chỉ gồm dữ liệu API đợt 1. Phiên đợt 1 tải các trang trước khi mở màn hình để bộ lọc và tổng theo kỳ dùng toàn bộ kết quả. Cần đo lại với dữ liệu lớn khi hoàn thiện API nghiệp vụ.
 - `src/{main,DemoWorkspace}.tsx` và `src/useDemo.ts` tách dữ liệu mẫu khỏi bản build API. Các thao tác ghi, duyệt, tài khoản, hoa hồng và ảnh mẫu chỉ có trong chế độ demo. Bản API hiển thị số ảnh từ metadata, chờ API máy chủ để mở ảnh.
@@ -39,6 +40,6 @@ Vite in địa chỉ xem thử trong terminal. Lệnh `dev` mở bản mẫu v�
 
 ## Phạm vi còn lại
 
-- Tải lại trang đặt lại dữ liệu giả và xóa ảnh vừa chọn. Thao tác ghi API và xem ảnh qua máy chủ chờ API nghiệp vụ. Đăng nhập, đăng xuất, IdP/MFA và D1 trên Preview thật còn chờ cấu hình Cloudflare và tài khoản Admin thử.
+- Tải lại trang demo đặt lại dữ liệu giả và xóa ảnh vừa chọn. Đăng nhập, đổi mật khẩu và đăng xuất trên Preview thật còn chờ cấu hình Cloudflare và tài khoản Admin thử.
 - Safari trên iPhone thật còn cần kiểm tra riêng đối với bàn phím của dòng ghi lịch, Sửa lịch và Ghi bill.
 - Chờ chốt quy tắc doanh thu, lương theo tháng/ngày, làm tròn và khóa kỳ, cọc và hoàn/mất cọc, số bill và trường hợp chung hoặc thiếu SĐT, quyền của nhân viên, loại kho và quyền Drive, quy tắc lưu ảnh và tài khoản thử.

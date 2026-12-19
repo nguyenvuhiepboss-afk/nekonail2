@@ -1,5 +1,7 @@
 # Neko Nail Admin V2, 19/12/2026
 
+Tài liệu lưu lần nghiệm thu trước bản đăng nhập bằng mật khẩu. Dùng [kết quả Preview hiện tại](cloudflare-preview.md) để xét phát hành.
+
 **Chưa phát hành.** Kiểm tra lại HTTPS tại https://admin-v2-preview.nekonail-admin.pages.dev trả 503. admin.nekonail.vn chưa phân giải DNS nên chưa xác minh được HTTPS. Website chính nekonail.vn trả HTTPS 200.
 
 GitHub API xác nhận PR #1 đang mở, Draft, chưa merge. Javis báo không có CI. Preview chạy 6a47e8f, chưa có bản sửa thử lại khi đổi token Drive thất bại. Theo báo cáo bảo mật, 46/46 kiểm thử cục bộ đạt, build đạt và npm audit báo 0 lỗ hổng.

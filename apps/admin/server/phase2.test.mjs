@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { clock, issuer, setup } from './admin-test-harness.mjs';
+import { clock, setup } from './admin-test-harness.mjs';
 
 const photo = readFileSync(new URL('../src/demo-assets/bill-1.webp', import.meta.url));
 const secondPhoto = readFileSync(new URL('../src/demo-assets/bill-2.webp', import.meta.url));
@@ -130,8 +130,7 @@ test('a lost response after storing the second image can be reconciled on retry'
 });
 
 test('image paths enforce session, record links, file signatures and size', async (t) => {
-  const { api, sqlite } = setup(t);
-  sqlite.prepare("UPDATE users SET identity_issuer = ?, identity_sub = id WHERE id IN ('u1','u2')").run(issuer);
+  const { api } = setup(t);
   assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, null)).status, 401);
   for (const actor of ['u1', 'u2', 'demo-locked']) assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, actor)).status, 403);
   assert.equal((await api('/bills/b1/images/i1')).status, 404);

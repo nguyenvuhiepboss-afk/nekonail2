@@ -5,7 +5,7 @@ info:
 servers:
   - url: /api
 security:
-  - Access: []
+  - AdminSession: []
 paths:
   /me:
     get:
@@ -114,11 +114,11 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
 components:
   securitySchemes:
-    Access:
+    AdminSession:
       type: apiKey
-      in: header
-      name: Cf-Access-Jwt-Assertion
-      description: Cloudflare Access chuyển JWT ứng dụng vào máy chủ. Trình duyệt sử dụng phiên Access.
+      in: cookie
+      name: __Host-neko_admin
+      description: Phiên Admin do POST /api/auth/login cấp, xem api-auth.openapi.yaml.
   parameters:
     From:
       name: from

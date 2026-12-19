@@ -6,7 +6,7 @@ info:
 servers:
   - url: /api
 security:
-  - Access: []
+  - AdminSession: []
 paths:
   /bills.csv:
     get:
@@ -31,7 +31,7 @@ paths:
         default: { description: Lỗi phiên, quyền, giới hạn yêu cầu hoặc máy chủ }
 components:
   securitySchemes:
-    Access: { type: apiKey, in: cookie, name: CF_Authorization }
+    AdminSession: { type: apiKey, in: cookie, name: __Host-neko_admin }
   responses:
     Csv:
       description: Tệp UTF-8 có BOM, tối đa 1.000 dòng dữ liệu

@@ -60,7 +60,7 @@ export class ApiError extends Error {
   }
 }
 
-type Write = { method: 'POST' | 'PATCH' | 'PUT'; key: string; body: object };
+type Write = { method: 'POST' | 'PATCH' | 'PUT'; key?: string; body: object };
 
 async function read<T>(
   path: string,
@@ -73,7 +73,7 @@ async function read<T>(
   };
   const body = write?.body;
   if (write) {
-    headers['Idempotency-Key'] = write.key;
+    if (write.key) headers['Idempotency-Key'] = write.key;
     headers['Content-Type'] =
       body instanceof Blob ? body.type : 'application/json';
   }
@@ -86,7 +86,6 @@ async function read<T>(
     method: write?.method,
     body: body instanceof Blob ? body : JSON.stringify(body),
   });
-  // An Access redirect must be handled by top-level navigation, outside fetch.
   if (response.type === 'opaqueredirect') throw new ApiError(401);
   const requestId = response.headers.get('X-Request-ID') ?? '';
   const reference = /^[0-9a-f-]{36}$/i.test(requestId) ? requestId : undefined;
@@ -101,6 +100,27 @@ async function read<T>(
     throw new ApiError(502, reference);
   }
   return payload.data as T;
+}
+
+export async function revokeAdminSession() {
+  const response = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new ApiError(response.status);
+  const result = await response.json();
+  if (result?.data?.authenticated !== false) throw new ApiError(502);
+}
+
+export async function changeAdminPassword(currentPassword: string, newPassword: string, signal: AbortSignal) {
+  const result = await read<{ authenticated: false }>(
+    'auth/password', AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    { method: 'POST', body: { currentPassword, newPassword } },
+  );
+  if (result.authenticated !== false) throw new ApiError(502);
 }
 
 export async function getAdmin(signal: AbortSignal): Promise<Admin> {

@@ -6,7 +6,7 @@ info:
 servers:
   - url: /api
 security:
-  - Access: []
+  - AdminSession: []
 paths:
   /today:
     get:
@@ -192,10 +192,10 @@ paths:
         default: *error
 components:
   securitySchemes:
-    Access:
+    AdminSession:
       type: apiKey
-      in: header
-      name: Cf-Access-Jwt-Assertion
+      in: cookie
+      name: __Host-neko_admin
   parameters:
     Id: { name: id, in: path, required: true, schema: *id }
     Origin: { name: Origin, in: header, required: true, schema: { type: string, format: uri } }
