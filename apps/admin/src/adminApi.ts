@@ -1,0 +1,370 @@
+import type {
+  AppointmentDraft,
+  AppointmentRow,
+  BillDraft,
+  BillImage,
+  BillRow,
+  Commission,
+  CustomerSummary,
+  Role,
+  Source,
+  store,
+  User,
+} from './model';
+
+export interface WorkspaceData {
+  appointments: AppointmentRow[];
+  bills: BillRow[];
+  customers: CustomerSummary[];
+  today?: TodaySummary;
+}
+
+export type TodaySummary = {
+  date: string;
+  revenueVnd: number;
+  approvedCount: number;
+  activeCount: number;
+  upcomingCount: number;
+  pendingCount: number;
+  pendingBills: BillRow[];
+  upcomingAppointments: AppointmentRow[];
+};
+export type StaffMember = Pick<User, 'id' | 'fullName'>;
+
+type ApiPage<T> = { items: T[]; nextCursor: string | null };
+type Admin = User & { role: 'admin'; isActive: true };
+type ErrorDetails = {
+  code?: string;
+  message?: string;
+  fields?: Record<string, string>;
+  customerId?: string;
+  billId?: string;
+};
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly requestId?: string;
+  readonly code?: string;
+  readonly fields?: ErrorDetails['fields'];
+  readonly customerId?: string;
+  readonly billId?: string;
+
+  constructor(status: number, requestId?: string, details?: ErrorDetails) {
+    super(details?.message || `Admin API request failed (${status})`);
+    this.status = status;
+    this.requestId = requestId;
+    this.code = details?.code;
+    this.fields = details?.fields;
+    this.customerId = details?.customerId;
+    this.billId = details?.billId;
+  }
+}
+
+type Write = { method: 'POST' | 'PATCH' | 'PUT'; key: string; body: object };
+
+async function read<T>(
+  path: string,
+  signal: AbortSignal,
+  write?: Write,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  const body = write?.body;
+  if (write) {
+    headers['Idempotency-Key'] = write.key;
+    headers['Content-Type'] =
+      body instanceof Blob ? body.type : 'application/json';
+  }
+  const response = await fetch(`/api/${path}`, {
+    signal,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'manual',
+    headers,
+    method: write?.method,
+    body: body instanceof Blob ? body : JSON.stringify(body),
+  });
+  // An Access redirect must be handled by top-level navigation, outside fetch.
+  if (response.type === 'opaqueredirect') throw new ApiError(401);
+  const requestId = response.headers.get('X-Request-ID') ?? '';
+  const reference = /^[0-9a-f-]{36}$/i.test(requestId) ? requestId : undefined;
+  const json = response.headers
+    .get('Content-Type')
+    ?.toLowerCase()
+    .includes('application/json');
+  const payload = json ? await response.json().catch(() => null) : null;
+  if (!response.ok)
+    throw new ApiError(response.status, reference, payload?.error);
+  if (!payload || typeof payload !== 'object' || payload.data == null) {
+    throw new ApiError(502, reference);
+  }
+  return payload.data as T;
+}
+
+export async function getAdmin(signal: AbortSignal): Promise<Admin> {
+  const admin = await read<Admin>('me', signal);
+  if (admin.role !== 'admin' || admin.isActive !== true)
+    throw new ApiError(403);
+  if (
+    !admin.id ||
+    typeof admin.fullName !== 'string' ||
+    typeof admin.email !== 'string'
+  ) {
+    throw new ApiError(502);
+  }
+  return admin;
+}
+
+async function readPages<T extends { id: string }>(
+  path: string,
+  signal: AbortSignal,
+  filters?: URLSearchParams,
+): Promise<T[]> {
+  const records = new Map<string, T>();
+  const cursors = new Set<string>();
+  const params = new URLSearchParams(filters);
+  params.set('limit', '100');
+  for (;;) {
+    const { items, nextCursor } = await read<ApiPage<T>>(
+      `${path}?${params}`,
+      signal,
+    );
+    if (!Array.isArray(items)) throw new ApiError(502);
+    for (const item of items) records.set(item.id, item);
+    if (nextCursor === null) return [...records.values()];
+    if (
+      typeof nextCursor !== 'string' ||
+      !nextCursor ||
+      cursors.has(nextCursor)
+    ) {
+      throw new ApiError(502);
+    }
+    cursors.add(nextCursor);
+    params.set('cursor', nextCursor);
+  }
+}
+
+export async function getWorkspace(
+  signal: AbortSignal,
+  phase2 = false,
+): Promise<WorkspaceData> {
+  const [appointments, bills, today] = await Promise.all([
+    readPages<AppointmentRow>('appointments', signal),
+    readPages<BillRow>('bills', signal),
+    phase2 ? read<TodaySummary>('today', signal) : undefined,
+  ]);
+  appointments.reverse();
+  const customers = new Map<string, CustomerSummary>();
+  for (const { customer } of bills) customers.set(customer.id, customer);
+  for (const { customer } of appointments) customers.set(customer.id, customer);
+
+  return { appointments, bills, today, customers: [...customers.values()] };
+}
+
+export function getBill(id: string, signal: AbortSignal) {
+  return read<BillRow>(billPath(id), signal);
+}
+
+const appointmentPath = (id: string) =>
+  `appointments/${encodeURIComponent(id)}`;
+const billPath = (id: string) => `bills/${encodeURIComponent(id)}`;
+const imagePath = (billId: string, imageId: string) =>
+  `${billPath(billId)}/images/${encodeURIComponent(imageId)}`;
+export const billImageUrl = (billId: string, imageId: string) =>
+  `/api/${imagePath(billId, imageId)}`;
+
+export async function getStaff(signal: AbortSignal) {
+  const { items } = await read<{ items: StaffMember[] }>('staff', signal);
+  if (!Array.isArray(items)) throw new ApiError(502);
+  return items;
+}
+
+export type AppointmentChange = Partial<
+  Pick<
+    AppointmentDraft,
+    'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source'
+  >
+>;
+
+export const saveAppointment = (
+  body: AppointmentDraft & { customerId?: string },
+  key: string,
+  signal: AbortSignal,
+) =>
+  read<AppointmentRow>('appointments', signal, { method: 'POST', key, body });
+
+export const updateAppointment = (
+  id: string,
+  body: AppointmentChange & { revision: number | undefined },
+  key: string,
+  signal: AbortSignal,
+) =>
+  read<AppointmentRow>(appointmentPath(id), signal, {
+    method: 'PATCH',
+    key,
+    body,
+  });
+
+export const cancelAppointment = (
+  id: string,
+  body: { revision: number | undefined },
+  key: string,
+  signal: AbortSignal,
+) =>
+  read<AppointmentRow>(`${appointmentPath(id)}/cancel`, signal, {
+    method: 'POST',
+    key,
+    body,
+  });
+
+export const saveBill = (body: BillDraft, key: string, signal: AbortSignal) =>
+  read<BillRow>('bills', signal, { method: 'POST', key, body });
+
+export const approveBill = (id: string, key: string, signal: AbortSignal) =>
+  read<BillRow>(`${billPath(id)}/approve`, signal, {
+    method: 'POST',
+    key,
+    body: {},
+  });
+
+export const uploadBillImage = (
+  billId: string,
+  imageId: string,
+  body: Blob,
+  key: string,
+  signal: AbortSignal,
+) =>
+  read<BillImage>(imagePath(billId, imageId), signal, {
+    method: 'PUT',
+    key,
+    body,
+  });
+
+export type CustomerRecord = CustomerSummary & {
+  latestSource: Source | null;
+  latestAppointmentStatus: AppointmentRow['status'] | null;
+  visitCount: number;
+  totalVnd: number;
+  lastVisitDate: string | null;
+  latestStaffName: string | null;
+};
+
+export type CustomerHistoryData = {
+  customer: CustomerSummary;
+  appointments: AppointmentRow[];
+  bills: BillRow[];
+  cancellations: Cancellation[];
+};
+type Cancellation =
+  | { kind: 'appointment'; appointment: AppointmentRow }
+  | { kind: 'bill'; bill: BillRow };
+type HistorySection = 'appointments' | 'bills' | 'cancellations';
+type HistoryPage = CustomerHistoryData & {
+  nextCursors: Record<HistorySection, string | null>;
+};
+
+export type Revenue = {
+  approvedCount: number;
+  revenueVnd: number;
+  cashVnd: number;
+  bankTransferVnd: number;
+};
+
+export type PayrollRow = {
+  id: string;
+  staffId: string;
+  staffName: string;
+  rateBp: number;
+  billCount: number;
+  baseVnd: number;
+  commissionVnd: number;
+  penaltyVnd: number;
+  netVnd: number;
+};
+
+export type PeriodRange = readonly [from: string, to: string];
+export type StoreDetails = typeof store;
+export type AccountDraft = Pick<User, 'fullName' | 'email' | 'role'>;
+export type AccountChange = Partial<{ role: Role; isActive: boolean }>;
+export type CommissionDraft = Pick<Commission, 'rateBp' | 'effectiveFrom'>;
+
+const userPath = (id: string) => `users/${encodeURIComponent(id)}`;
+const periodParams = ([from, to]: PeriodRange) =>
+  new URLSearchParams({ from, to });
+
+export const getCustomers = (query: string, signal: AbortSignal) =>
+  readPages<CustomerRecord>(
+    'customers',
+    signal,
+    new URLSearchParams(query ? { q: query } : undefined),
+  );
+
+export async function getCustomerHistory(id: string, signal: AbortSignal) {
+  const sections = ['appointments', 'bills', 'cancellations'] as const;
+  const path = `customers/${encodeURIComponent(id)}`;
+  const params = new URLSearchParams({ limit: '100' });
+  const first = await read<HistoryPage>(`${path}?${params}`, signal);
+  const history: CustomerHistoryData = {
+    customer: first.customer,
+    appointments: [...first.appointments],
+    bills: [...first.bills],
+    cancellations: [...first.cancellations],
+  };
+  const cursors = new Map<HistorySection, Set<string>>(
+    sections.map((section) => [section, new Set()]),
+  );
+  let next = first.nextCursors;
+  while (sections.some((section) => next[section] !== null)) {
+    const pending = sections.filter((section) => next[section] !== null);
+    for (const section of sections) {
+      const cursor = next[section];
+      const key = `${section}Cursor`;
+      if (cursor === null) {
+        params.delete(key);
+        continue;
+      }
+      const seen = cursors.get(section)!;
+      if (typeof cursor !== 'string' || !cursor || seen.has(cursor))
+        throw new ApiError(502);
+      seen.add(cursor);
+      params.set(key, cursor);
+    }
+    const page = await read<HistoryPage>(`${path}?${params}`, signal);
+    for (const section of pending) {
+      if (section === 'appointments') history.appointments.push(...page.appointments);
+      if (section === 'bills') history.bills.push(...page.bills);
+      if (section === 'cancellations') history.cancellations.push(...page.cancellations);
+      next[section] = page.nextCursors[section];
+    }
+  }
+  return history;
+}
+
+export const getRevenue = (range: PeriodRange, signal: AbortSignal) =>
+  read<Revenue>(`reports/revenue?${periodParams(range)}`, signal);
+
+export const getPayroll = (range: PeriodRange, signal: AbortSignal) =>
+  readPages<PayrollRow>('reports/payroll', signal, periodParams(range));
+
+export const getStore = (signal: AbortSignal) =>
+  read<StoreDetails>('store', signal);
+export const getUsers = (signal: AbortSignal) =>
+  readPages<User & { commissionRateBp: number; commissionEffectiveFrom: string | null }>(
+    'users',
+    signal,
+  );
+
+export const saveAccount = (body: AccountDraft, key: string, signal: AbortSignal) =>
+  read<User>('users', signal, { method: 'POST', key, body });
+
+export const updateAccount = (
+  id: string, body: AccountChange, key: string, signal: AbortSignal,
+) => read<User>(userPath(id), signal, { method: 'PATCH', key, body });
+
+export const saveCommission = (
+  id: string, body: CommissionDraft, key: string, signal: AbortSignal,
+) => read<Commission>(`${userPath(id)}/commissions`, signal, {
+  method: 'POST', key, body,
+});

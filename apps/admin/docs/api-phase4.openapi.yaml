@@ -1,0 +1,45 @@
+openapi: 3.1.0
+info:
+  title: Neko Nail Admin CSV
+  version: 1.0.0
+  description: Yêu cầu Admin và phase2. Chỉ nhận các bộ lọc đã khai báo, mỗi bộ lọc tối đa một lần.
+servers:
+  - url: /api
+security:
+  - Access: []
+paths:
+  /bills.csv:
+    get:
+      operationId: exportBillsCsv
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, cancelled] } }
+        - { name: staffId, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Csv' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        default: { description: Lỗi phiên, quyền, giới hạn yêu cầu hoặc máy chủ }
+  /customers.csv:
+    get:
+      operationId: exportCustomersCsv
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200': { $ref: '#/components/responses/Csv' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        default: { description: Lỗi phiên, quyền, giới hạn yêu cầu hoặc máy chủ }
+components:
+  securitySchemes:
+    Access: { type: apiKey, in: cookie, name: CF_Authorization }
+  responses:
+    Csv:
+      description: Tệp UTF-8 có BOM, tối đa 1.000 dòng dữ liệu
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+      content:
+        text/csv:
+          schema: { type: string }
+    Invalid:
+      description: Bộ lọc không hợp lệ hoặc EXPORT_TOO_LARGE khi vượt 1.000 dòng. Không trả tệp một phần.

@@ -1,9 +1,15 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const workspace =
+  import.meta.env.MODE === 'demo'
+    ? import('./DemoWorkspace')
+    : import('./AccessWorkspace');
+
+void workspace.then(({ default: Workspace }) => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Workspace />
+    </StrictMode>,
+  );
+});

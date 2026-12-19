@@ -1,0 +1,130 @@
+import { useRef } from 'react';
+import {
+  ApiError,
+  approveBill,
+  cancelAppointment,
+  getBill,
+  saveAppointment,
+  saveAccount,
+  saveBill,
+  saveCommission,
+  updateAccount,
+  updateAppointment,
+  uploadBillImage,
+  type AppointmentChange,
+  type AccountChange,
+  type AccountDraft,
+  type CommissionDraft,
+  type WorkspaceData,
+} from './adminApi';
+import type { AppointmentDraft, AppointmentRow, BillDraft } from './model';
+
+export function useAdminActions({
+  signal,
+  refresh,
+  revoke,
+}: {
+  signal: AbortSignal;
+  refresh: () => Promise<WorkspaceData | undefined>;
+  revoke: (error: ApiError) => void;
+}) {
+  const attempts = useRef(new Map<string, { body: string; key: string }>());
+
+  async function write<T>(
+    operation: string,
+    body: object,
+    send: (key: string) => Promise<T>,
+  ) {
+    const payload = JSON.stringify(body);
+    const previous = attempts.current.get(operation);
+    const attempt =
+      previous?.body === payload
+        ? previous
+        : { body: payload, key: crypto.randomUUID() };
+    attempts.current.set(operation, attempt);
+    try {
+      const result = await send(attempt.key);
+      if (attempts.current.get(operation) === attempt)
+        attempts.current.delete(operation);
+      return { result, data: await refresh() };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401 || error.status === 403) revoke(error);
+        if (
+          error.status === 409 &&
+          (error.code === 'STATE_CHANGED' || error.code === 'BILL_EXISTS')
+        )
+          await refresh();
+      }
+      throw error;
+    }
+  }
+
+  return {
+    addAccount(body: AccountDraft) {
+      return write('create-account', body, (key) => saveAccount(body, key, signal));
+    },
+    changeAccount(id: string, body: AccountChange) {
+      return write(`edit-account:${id}`, body, (key) => updateAccount(id, body, key, signal));
+    },
+    changeCommission(id: string, body: CommissionDraft) {
+      return write(`set-commission:${id}`, body, (key) => saveCommission(id, body, key, signal));
+    },
+    addAppointment(draft: AppointmentDraft & { customerId?: string }) {
+      return write('create-appointment', draft, (key) =>
+        saveAppointment(draft, key, signal),
+      );
+    },
+    editAppointment(
+      { id, revision }: AppointmentRow,
+      draft: AppointmentChange,
+    ) {
+      const body = { ...draft, revision };
+      return write(`edit-appointment:${id}`, body, (key) =>
+        updateAppointment(id, body, key, signal),
+      );
+    },
+    cancelAppointment({ id, revision }: AppointmentRow) {
+      const body = { revision };
+      return write(`cancel-appointment:${id}`, body, (key) =>
+        cancelAppointment(id, body, key, signal),
+      );
+    },
+    addBill(draft: BillDraft) {
+      return write(`create-bill:${draft.appointmentId}`, draft, (key) =>
+        saveBill(draft, key, signal),
+      );
+    },
+    async approveBill(id: string) {
+      try {
+        return {
+          ...(await write(`approve-bill:${id}`, {}, (key) =>
+            approveBill(id, key, signal),
+          )),
+          alreadyApproved: false,
+        };
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code === 'STATE_CHANGED'))
+          throw error;
+        const result = await getBill(id, signal);
+        if (result.status !== 'approved') throw error;
+        return { result, data: await refresh(), alreadyApproved: true };
+      }
+    },
+    async upload(billId: string, imageId: string, blob: Blob, key: string) {
+      try {
+        return await uploadBillImage(billId, imageId, blob, key, signal);
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          revoke(error);
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+export type AdminActions = ReturnType<typeof useAdminActions>;

@@ -1,0 +1,238 @@
+openapi: 3.1.0
+info:
+  title: Neko Nail Admin Foundation API
+  version: 1.0.0
+servers:
+  - url: /api
+security:
+  - Access: []
+paths:
+  /me:
+    get:
+      operationId: getCurrentAdmin
+      responses:
+        '200':
+          description: Admin đang hoạt động
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Admin' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /appointments:
+    get:
+      operationId: listActiveAppointments
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: q
+          in: query
+          description: Tìm theo tên hoặc số điện thoại
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Lịch hoạt động theo ngày, giờ và ID giảm dần
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Page'
+                      - properties:
+                          items:
+                            items: { $ref: '#/components/schemas/Appointment' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /bills:
+    get:
+      operationId: listBills
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: status
+          in: query
+          schema: { type: string, enum: [all, pending, approved], default: all }
+        - name: staffId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Bill chờ hoặc đã duyệt theo ngày nghiệp vụ, ngày tạo và ID giảm dần
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Page'
+                      - required: [count, totalVnd]
+                        properties:
+                          items:
+                            items: { $ref: '#/components/schemas/Bill' }
+                          count: { type: integer, minimum: 0, description: Số bill trong toàn bộ kết quả lọc }
+                          totalVnd: { type: integer, minimum: 0, description: Tổng tiền toàn bộ kết quả lọc }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /bills/{id}:
+    get:
+      operationId: getBill
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Bill và metadata ảnh đã lọc cho trình duyệt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Bill' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    Access:
+      type: apiKey
+      in: header
+      name: Cf-Access-Jwt-Assertion
+      description: Cloudflare Access chuyển JWT ứng dụng vào máy chủ. Trình duyệt sử dụng phiên Access.
+  parameters:
+    From:
+      name: from
+      in: query
+      description: Ngày bắt đầu, tính cả ngày này
+      schema: { type: string, format: date }
+    To:
+      name: to
+      in: query
+      description: Ngày kết thúc, tính cả ngày này
+      schema: { type: string, format: date }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: nextCursor từ trang trước với cùng bộ lọc
+      schema: { type: string, maxLength: 2048 }
+  responses:
+    Unauthenticated:
+      description: Thiếu phiên hợp lệ
+      content: &errorBody
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Chưa được cấp quyền Admin đang hoạt động
+      content: *errorBody
+    NotFound:
+      description: Không tìm thấy bản ghi
+      content: *errorBody
+    Validation:
+      description: Bộ lọc hoặc phân trang không hợp lệ
+      content: *errorBody
+    Unavailable:
+      description: Dịch vụ hoặc phụ thuộc tạm thời không khả dụng
+      content: *errorBody
+  schemas:
+    Id: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+    Admin:
+      type: object
+      required: [id, fullName, email, role, isActive]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { const: admin }
+        isActive: { const: true }
+    CustomerSummary:
+      type: object
+      required: [id, fullName, phoneRaw]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        fullName: { type: string }
+        phoneRaw: { type: string }
+    Appointment:
+      type: object
+      required: [id, customerId, customer, appointmentDate, appointmentTime, revision, source, depositVnd, status, billId, staffId, staffName]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        customerId: { $ref: '#/components/schemas/Id' }
+        customer: { $ref: '#/components/schemas/CustomerSummary' }
+        appointmentDate: { type: string, format: date }
+        appointmentTime: { type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }
+        revision: { type: integer, minimum: 1 }
+        source: { enum: [ads, organic, walk_in] }
+        depositVnd: { type: integer, minimum: 0 }
+        status: { enum: [active, cancelled] }
+        billId: { type: [string, 'null'] }
+        staffId: { type: [string, 'null'] }
+        staffName: { type: [string, 'null'] }
+    Bill:
+      type: object
+      required: [id, billCode, appointmentId, staffId, staffName, businessDate, totalAmountVnd, paymentMethod, status, createdAt, approvedAt, approvedBy, customer, images]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        billCode: { type: string }
+        appointmentId: { $ref: '#/components/schemas/Id' }
+        staffId: { $ref: '#/components/schemas/Id' }
+        staffName: { type: string }
+        businessDate: { type: string, format: date }
+        totalAmountVnd: { type: integer, minimum: 1 }
+        paymentMethod: { enum: [cash, bank_transfer] }
+        status: { enum: [pending, approved, cancelled] }
+        createdAt: { type: string, format: date-time }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        approvedBy: { type: [string, 'null'] }
+        customer: { $ref: '#/components/schemas/CustomerSummary' }
+        images:
+          type: array
+          items:
+            type: object
+            required: [id, billId, uploadKey, sortOrder, state]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              billId: { $ref: '#/components/schemas/Id' }
+              uploadKey: { type: string }
+              sortOrder: { type: integer, minimum: 0 }
+              state: { enum: [uploading, ready, failed] }
+    Page:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array }
+        nextCursor: { type: [string, 'null'] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string, format: uuid }

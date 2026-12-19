@@ -1,0 +1,7 @@
+{
+  "name": "nekonail-admin-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node test.mjs" },
+  "devDependencies": { "playwright": "1.58.2" }
+}

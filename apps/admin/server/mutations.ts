@@ -1,0 +1,289 @@
+import { AdminRepository, normalizeName, normalizePhone } from './d1.ts';
+import type { AdminDatabase, Appointment, D1Statement, User } from './d1.ts';
+import { ApiProblem, changed, digest, invalid, missing, reused } from './http.ts';
+
+type Value = string | number | null;
+type Query = [sql: string, ...values: Value[]];
+type Entity = 'appointment' | 'bill' | 'user' | 'commission' | 'store';
+type AppointmentChanges = Partial<Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source' | 'revision'>>;
+type NewAppointment = Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source'> & {
+  fullName: string; phoneRaw: string; customerId?: string;
+};
+type NewBill = {
+  appointmentId: string; staffId: string; businessDate: string; totalAmountVnd: number;
+  paymentMethod: 'cash' | 'bank_transfer'; uploadKeys: string[];
+};
+
+const preservesAdmin = `(role <> 'admin' OR is_active = 0
+  OR (coalesce(?, role) = 'admin' AND coalesce(?, is_active) = 1)
+  OR EXISTS (SELECT 1 FROM users other WHERE other.id <> users.id AND other.role = 'admin' AND other.is_active = 1))`;
+const activeAdmin = "EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)";
+const ownAttempt = 'EXISTS (SELECT 1 FROM mutation_keys WHERE id = ?)';
+
+export class AdminMutations {
+  private readonly db: AdminDatabase;
+  private readonly repository: AdminRepository;
+  private readonly actor: string;
+  private readonly requestId: string;
+  private readonly key: string;
+  private readonly clock: Date;
+
+  constructor(
+    db: AdminDatabase,
+    repository: AdminRepository,
+    actor: string,
+    requestId: string,
+    key: string,
+    clock: Date,
+  ) {
+    this.db = db;
+    this.repository = repository;
+    this.actor = actor;
+    this.requestId = requestId;
+    this.key = key;
+    this.clock = clock;
+  }
+
+  private query([sql, ...values]: Query): D1Statement {
+    return this.db.prepare(sql).bind(...values);
+  }
+
+  private async execute(
+    operation: string, entity: Entity, target: string, resultId: string, payload: unknown,
+    eligibility: Query, write: (attemptId: string) => Query[], after?: (attemptId: string) => Query[],
+  ) {
+    const attempt = crypto.randomUUID();
+    const hash = await digest(new TextEncoder().encode(JSON.stringify(payload)));
+    const [condition, ...conditionParams] = eligibility;
+    const statements: Query[] = [
+      [`INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id)
+        SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE ` + activeAdmin + ' AND (' + condition + `)
+        ON CONFLICT(actor_id, operation, target_key, request_key) DO NOTHING`,
+      attempt, this.actor, operation, target, this.key, hash, resultId, this.actor, ...conditionParams],
+      ...write(attempt),
+      [`INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id)
+        SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0 AND ` + ownAttempt,
+      attempt, this.actor, operation, entity, resultId, this.requestId, attempt],
+      ...(after?.(attempt) ?? []),
+      [`SELECT id, payload_hash AS hash, result_id AS resultId FROM mutation_keys
+        WHERE actor_id = ? AND operation = ? AND target_key = ? AND request_key = ?`,
+      this.actor, operation, target, this.key],
+    ];
+    const results = await this.db.batch<{ id: string; hash: string; resultId: string }>(
+      statements.map((statement) => this.query(statement)),
+    );
+    const record = results.at(-1)?.results[0];
+    if (record && record.hash !== hash) reused();
+    return record ? { id: record.resultId, replayed: record.id !== attempt } : null;
+  }
+
+  async createAppointment(input: NewAppointment) {
+    const id = crypto.randomUUID();
+    const phone = normalizePhone(input.phoneRaw);
+    if (!phone) invalid('phoneRaw');
+    const name = normalizeName(input.fullName);
+    const result = await this.execute('appointment.create', 'appointment', '', id, input, [
+      `( ? IS NULL AND NOT EXISTS (
+          SELECT 1 FROM customers WHERE phone_normalized = ? AND name_search <> ?
+        )) OR EXISTS (SELECT 1 FROM customers WHERE id = ? AND phone_normalized = ?)`,
+      input.customerId ?? null, phone, name, input.customerId ?? null, phone,
+    ], (attempt) => [
+      [`INSERT INTO customers (id, full_name, name_search, phone_raw, phone_normalized)
+        SELECT ?, ?, ?, ?, ? WHERE ` + ownAttempt + ' ON CONFLICT(phone_normalized) DO NOTHING',
+      crypto.randomUUID(), input.fullName, name, input.phoneRaw, phone, attempt],
+      [`INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, created_by)
+        SELECT ?, id, ?, ?, ?, ?, ? FROM customers WHERE phone_normalized = ? AND ` + ownAttempt,
+      id, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd, this.actor, phone, attempt],
+    ]);
+    if (result) return this.appointmentResult(result, 201);
+    const existing = await this.repository.findCustomerByPhone(input.phoneRaw);
+    if (existing && input.customerId === undefined) {
+      throw new ApiProblem(409, 'CUSTOMER_CONFIRM', 'Số điện thoại đã thuộc một tên khác.', { customerId: existing.id });
+    }
+    if (input.customerId !== undefined) invalid('customerId');
+    changed();
+  }
+
+  async changeAppointment(id: string, input: AppointmentChanges, cancel: boolean) {
+    const operation = cancel ? 'appointment.cancel' : 'appointment.update';
+    // Older clients may omit revision. Use the version observed when handling their request.
+    const revision = input.revision ?? (await this.repository.getAppointment(id))?.revision ?? 0;
+    const now = this.clock.toISOString();
+    const result = await this.execute(operation, 'appointment', id, id, input, [
+      `EXISTS (SELECT 1 FROM appointments WHERE id = ? AND status = 'active' AND revision = ?)
+       AND NOT EXISTS (SELECT 1 FROM bills WHERE appointment_id = ? AND status IN ('pending', 'approved'))`,
+      id, revision, id,
+    ], (attempt) => [
+      cancel
+        ? [`UPDATE appointments SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?,
+             updated_at = ?, revision = revision + 1 WHERE id = ? AND ` + ownAttempt, now, this.actor, now, id, attempt]
+        : [`UPDATE appointments SET appointment_date = coalesce(?, appointment_date),
+             appointment_time = coalesce(?, appointment_time), source = coalesce(?, source),
+             deposit_vnd = coalesce(?, deposit_vnd), updated_at = ?, revision = revision + 1
+           WHERE id = ? AND ` + ownAttempt + ` AND (
+             appointment_date IS NOT coalesce(?, appointment_date) OR appointment_time IS NOT coalesce(?, appointment_time)
+             OR source IS NOT coalesce(?, source) OR deposit_vnd IS NOT coalesce(?, deposit_vnd)
+           )`, ...appointmentValues(input), now, id, attempt, ...appointmentValues(input)],
+    ]);
+    if (result) return this.appointmentResult(result);
+    const row = await this.repository.getAppointment(id);
+    if (!row) missing();
+    changed(row.billId ?? undefined);
+  }
+
+  async createBill(input: NewBill) {
+    const id = crypto.randomUUID();
+    const uploadKeys = JSON.stringify(input.uploadKeys);
+    const result = await this.execute('bill.create', 'bill', input.appointmentId, id, input, [
+      `EXISTS (SELECT 1 FROM appointments WHERE id = ? AND status = 'active' AND deposit_vnd <= ?)
+       AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1)
+       AND NOT EXISTS (SELECT 1 FROM bills WHERE appointment_id = ? AND status IN ('pending', 'approved'))
+       AND NOT EXISTS (SELECT 1 FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)))`,
+      input.appointmentId, input.totalAmountVnd, input.staffId, input.appointmentId, uploadKeys,
+    ], (attempt) => [
+      [`INSERT INTO bills (id, appointment_id, staff_id, business_date, total_amount_vnd, payment_method, created_by)
+        SELECT ?, ?, ?, ?, ?, ?, ? WHERE ` + ownAttempt,
+      id, input.appointmentId, input.staffId, input.businessDate, input.totalAmountVnd, input.paymentMethod, this.actor, attempt],
+    ], (attempt) => [
+      [`INSERT INTO bill_images (id, bill_id, upload_key, sort_order, uploaded_by)
+        SELECT lower(hex(randomblob(16))), ?, value, key, ? FROM json_each(?) WHERE ` + ownAttempt,
+      id, this.actor, uploadKeys, attempt],
+    ]);
+    if (result) return this.billResult(result, 201);
+
+    const appointment = await this.repository.getAppointment(input.appointmentId);
+    if (!appointment) missing();
+    if (appointment.billId) {
+      throw new ApiProblem(409, 'BILL_EXISTS', 'Lịch đã có bill.', { billId: appointment.billId });
+    }
+    if (appointment.status !== 'active') changed();
+    if (appointment.depositVnd > input.totalAmountVnd) {
+      throw new ApiProblem(422, 'VALIDATION', 'Tiền cọc vượt tổng bill mẫu. Cần đối soát.', {
+        fields: { totalAmountVnd: 'Tiền cọc vượt tổng bill mẫu.' },
+      });
+    }
+    if (!(await this.query(['SELECT id FROM users WHERE id = ? AND is_active = 1', input.staffId]).first())) invalid('staffId');
+    if (await this.query([`SELECT id FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      uploadKeys]).first()) reused();
+    changed();
+  }
+
+  async changeBill(id: string, reason?: string) {
+    const cancelling = reason !== undefined;
+    const now = this.clock.toISOString();
+    const result = await this.execute(cancelling ? 'bill.cancel' : 'bill.approve', 'bill', id, id,
+      cancelling ? { reason } : {}, cancelling ? [
+        "EXISTS (SELECT 1 FROM bills WHERE id = ? AND status IN ('pending', 'approved'))", id,
+      ] : [
+        `EXISTS (SELECT 1 FROM bills WHERE id = ? AND status = 'pending')
+         AND NOT EXISTS (SELECT 1 FROM bill_images WHERE bill_id = ? AND state <> 'ready')`, id, id,
+      ], (attempt) => [
+        cancelling
+          ? [`UPDATE bills SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?,
+               cancel_reason = ?, updated_at = ? WHERE id = ? AND ` + ownAttempt, now, this.actor, reason, now, id, attempt]
+          : [`UPDATE bills SET status = 'approved', approved_at = ?, approved_by = ?,
+               updated_at = ? WHERE id = ? AND ` + ownAttempt, now, this.actor, now, id, attempt],
+      ]);
+    if (result) return this.billResult(result);
+    const bill = await this.repository.getBill(id);
+    if (!bill) missing();
+    if (!cancelling && bill.status === 'pending' && bill.images.some((image) => image.state !== 'ready')) {
+      throw new ApiProblem(409, 'BILL_IMAGES_NOT_READY', 'Bill còn ảnh chưa tải xong.');
+    }
+    changed();
+  }
+
+  async createUser(input: Pick<User, 'fullName' | 'email' | 'role'>, day: string) {
+    const id = crypto.randomUUID();
+    const result = await this.execute('user.create', 'user', '', id, input,
+      ['NOT EXISTS (SELECT 1 FROM users WHERE email_normalized = ?)', input.email],
+      (attempt) => [[`INSERT INTO users (id, full_name, email_normalized, role)
+        SELECT ?, ?, ?, ? WHERE ` + ownAttempt, id, input.fullName, input.email, input.role, attempt]],
+    );
+    if (!result) throw new ApiProblem(409, 'EMAIL_EXISTS', 'Email đã được cấp tài khoản.');
+    return Response.json({ data: await this.repository.getUser(result.id, day) },
+      { status: result.replayed ? 200 : 201 });
+  }
+
+  async changeUser(id: string, input: Partial<Pick<User, 'role' | 'isActive'>>, day: string) {
+    const role = input.role ?? null;
+    const active = input.isActive === undefined ? null : Number(input.isActive);
+    const result = await this.execute('user.update', 'user', id, id, input,
+      [`EXISTS (SELECT 1 FROM users WHERE id = ? AND ${preservesAdmin})`, id, role, active],
+      (attempt) => [[`UPDATE users SET role = coalesce(?, role), is_active = coalesce(?, is_active), updated_at = ?
+        WHERE id = ? AND ${ownAttempt} AND (role IS NOT coalesce(?, role) OR is_active IS NOT coalesce(?, is_active))`,
+      role, active, this.clock.toISOString(), id, attempt, role, active]],
+    );
+    const user = await this.repository.getUser(id, day);
+    if (!user) missing();
+    if (!result) {
+      if (user.role === 'admin' && user.isActive && (role === 'staff' || active === 0)) {
+        throw new ApiProblem(409, 'LAST_ADMIN', 'Cần giữ ít nhất một Quản trị đang hoạt động.');
+      }
+      changed();
+    }
+    return Response.json({ data: user });
+  }
+
+  async createCommission(staffId: string, rateBp: number, effectiveFrom: string, day: string) {
+    const id = crypto.randomUUID();
+    const result = await this.execute('user.commission.create', 'commission', staffId, id, { rateBp, effectiveFrom }, [
+      `? >= ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1)
+        AND NOT EXISTS (SELECT 1 FROM commission_history WHERE user_id = ? AND effective_from = ?)`,
+      effectiveFrom, day, staffId, staffId, effectiveFrom,
+    ], (attempt) => [[`INSERT INTO commission_history (id, user_id, rate_bp, effective_from, changed_by)
+      SELECT ?, ?, ?, ?, ? WHERE ` + ownAttempt, id, staffId, rateBp, effectiveFrom, this.actor, attempt]]);
+    if (!result) {
+      if (effectiveFrom < day) invalid('effectiveFrom');
+      if (!(await this.repository.getUser(staffId, day))) missing();
+      throw new ApiProblem(409, 'COMMISSION_CONFLICT', 'Không thể thêm mốc cho ngày này hoặc tài khoản đang khóa.');
+    }
+    return Response.json({ data: { id: result.id, staffId, rateBp, effectiveFrom } },
+      { status: result.replayed ? 200 : 201 });
+  }
+
+  async changeStore(input: { name?: string; address?: string; openTime?: string; closeTime?: string }) {
+    const values = [input.name ?? null, input.address ?? null, input.openTime ?? null, input.closeTime ?? null] as const;
+    const result = await this.execute('store.update', 'store', 'store', 'store', input,
+      [`EXISTS (SELECT 1 FROM stores WHERE id = 'store' AND coalesce(?, open_time) < coalesce(?, close_time))`,
+      values[2], values[3]],
+      (attempt) => [[`UPDATE stores SET name = coalesce(?, name), address = coalesce(?, address),
+        open_time = coalesce(?, open_time), close_time = coalesce(?, close_time), updated_at = ?
+        WHERE id = 'store' AND ${ownAttempt} AND (name IS NOT coalesce(?, name) OR address IS NOT coalesce(?, address)
+          OR open_time IS NOT coalesce(?, open_time) OR close_time IS NOT coalesce(?, close_time))`,
+      ...values, this.clock.toISOString(), attempt, ...values]],
+    );
+    const store = await this.repository.getStore();
+    if (!store) missing();
+    if (!result) invalid('closeTime');
+    return Response.json({ data: store });
+  }
+
+  private async appointmentResult(result: { id: string; replayed: boolean }, status = 200) {
+    return Response.json({ data: await this.repository.getAppointment(result.id) }, { status: result.replayed ? 200 : status });
+  }
+
+  private async billResult(result: { id: string; replayed: boolean }, status = 200) {
+    return Response.json({ data: await this.repository.getBill(result.id) }, { status: result.replayed ? 200 : status });
+  }
+}
+
+function appointmentValues(input: AppointmentChanges): Value[] {
+  return [input.appointmentDate ?? null, input.appointmentTime ?? null, input.source ?? null, input.depositVnd ?? null];
+}
+
+export async function rateLimitWrite(db: AdminDatabase, actor: string, now: Date) {
+  const minute = Math.floor(now.getTime() / 60_000);
+  const allowed = await db.prepare(`
+    INSERT INTO admin_write_windows (actor_id, minute, requests) VALUES (?, ?, 1)
+    ON CONFLICT(actor_id) DO UPDATE SET minute = max(excluded.minute, minute),
+      requests = CASE WHEN excluded.minute > minute THEN 1 ELSE requests + 1 END
+    WHERE excluded.minute > minute OR requests < 120
+    RETURNING requests
+  `).bind(actor, minute).first();
+  if (!allowed) {
+    const delay = 60 - Math.floor(now.getTime() / 1000) % 60;
+    throw new ApiProblem(429, 'RATE_LIMITED', 'Có quá nhiều yêu cầu ghi.', undefined, { 'Retry-After': String(delay) });
+  }
+}

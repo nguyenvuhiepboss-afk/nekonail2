@@ -1,0 +1,333 @@
+openapi: 3.1.0
+info:
+  title: Neko Nail Admin Phase 3 Preview API
+  version: 1.0.0
+  description: Các tuyến dữ liệu giả yêu cầu phiên Admin hoạt động. Xem backend-phase3.md để biết quy tắc tính thử.
+servers:
+  - url: /api
+security:
+  - Access: []
+paths:
+  /customers:
+    get:
+      operationId: listCustomers
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Trang hồ sơ khách và số liệu tóm tắt
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Page'
+                      - properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/CustomerRecord' } }
+        default: { $ref: '#/components/responses/Error' }
+  /customers/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getCustomerHistory
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - { name: appointmentsCursor, in: query, schema: { type: string } }
+        - { name: billsCursor, in: query, schema: { type: string } }
+        - { name: cancellationsCursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Ba danh sách lịch sử, với tổng số mục và con trỏ riêng cho mỗi danh sách
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { $ref: '#/components/schemas/CustomerHistory' }
+        default: { $ref: '#/components/responses/Error' }
+  /reports/revenue:
+    get:
+      operationId: getRevenue
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '200':
+          description: Giá trị bill đã duyệt phân loại theo phương thức thanh toán
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    type: object
+                    required: [approvedCount, revenueVnd, cashVnd, bankTransferVnd]
+                    properties:
+                      approvedCount: { type: integer, minimum: 0 }
+                      revenueVnd: { type: integer, minimum: 0 }
+                      cashVnd: { type: integer, minimum: 0 }
+                      bankTransferVnd: { type: integer, minimum: 0 }
+        default: { $ref: '#/components/responses/Error' }
+  /reports/payroll:
+    get:
+      operationId: getPayroll
+      description: Nhận một ngày hoặc một tháng dương lịch trọn vẹn. Trả tổng trên toàn phạm vi lọc kể cả khi chỉ đọc một trang.
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/StaffId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Trang lương thử và tổng kỳ
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Page'
+                      - required: [billCount, netVnd]
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/PayrollRow' } }
+                          billCount: { type: integer, minimum: 0 }
+                          netVnd: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /store:
+    get:
+      operationId: getStore
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateStore
+      parameters:
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                address: { type: string, minLength: 1, maxLength: 250 }
+                openTime: { $ref: '#/components/schemas/Time' }
+                closeTime: { $ref: '#/components/schemas/Time' }
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+        default: { $ref: '#/components/responses/Error' }
+  /users:
+    get:
+      operationId: listUsers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Trang tài khoản với mức hoa hồng đang hiệu lực
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Page'
+                      - properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/User' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: inviteUser
+      parameters:
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, role]
+              additionalProperties: false
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                role: { type: string, enum: [admin, staff] }
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '201': { $ref: '#/components/responses/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      operationId: updateUser
+      parameters:
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                role: { type: string, enum: [admin, staff] }
+                isActive: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /users/{id}/commissions:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: createCommissionRate
+      parameters:
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rateBp, effectiveFrom]
+              additionalProperties: false
+              properties:
+                rateBp: { $ref: '#/components/schemas/RateBp' }
+                effectiveFrom: { type: string, format: date }
+      responses:
+        '200': { $ref: '#/components/responses/Commission' }
+        '201': { $ref: '#/components/responses/Commission' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    Access: { type: apiKey, in: cookie, name: CF_Authorization }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    From: { name: from, in: query, required: true, schema: { type: string, format: date } }
+    To: { name: to, in: query, required: true, schema: { type: string, format: date } }
+    StaffId: { name: staffId, in: query, schema: { $ref: '#/components/schemas/Id' } }
+    Limit: { $ref: './api-foundation.openapi.yaml#/components/parameters/Limit' }
+    Cursor: { $ref: './api-foundation.openapi.yaml#/components/parameters/Cursor' }
+    Key: { $ref: './api-phase2.openapi.yaml#/components/parameters/Key' }
+  responses:
+    Error: { $ref: './api-phase2.openapi.yaml#/components/responses/Error' }
+    User:
+      description: Bản ghi tài khoản hiện tại
+      content:
+        application/json:
+          schema:
+            properties:
+              data: { $ref: '#/components/schemas/User' }
+    Store:
+      description: Cấu hình cửa hàng
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                type: object
+                properties:
+                  name: { type: string }
+                  address: { type: string }
+                  openTime: { $ref: '#/components/schemas/Time' }
+                  closeTime: { $ref: '#/components/schemas/Time' }
+                  id: { $ref: '#/components/schemas/Id' }
+                  timezone: { const: Asia/Ho_Chi_Minh }
+    Commission:
+      description: Mốc hoa hồng đã tạo
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                type: object
+                required: [id, staffId, rateBp, effectiveFrom]
+                properties:
+                  rateBp: { $ref: '#/components/schemas/RateBp' }
+                  effectiveFrom: { type: string, format: date }
+                  id: { $ref: '#/components/schemas/Id' }
+                  staffId: { $ref: '#/components/schemas/Id' }
+  schemas:
+    Id: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+    Time: { type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }
+    RateBp: { type: integer, minimum: 0, maximum: 10000, multipleOf: 50 }
+    Page: { $ref: './api-foundation.openapi.yaml#/components/schemas/Page' }
+    User:
+      type: object
+      required: [id, fullName, email, role, isActive, commissionRateBp, commissionEffectiveFrom]
+      properties:
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, staff] }
+        id: { $ref: '#/components/schemas/Id' }
+        isActive: { type: boolean }
+        commissionRateBp: { $ref: '#/components/schemas/RateBp' }
+        commissionEffectiveFrom: { type: [string, 'null'], format: date }
+    Customer:
+      allOf:
+        - $ref: './api-foundation.openapi.yaml#/components/schemas/CustomerSummary'
+        - required: [phoneNormalized]
+          properties:
+            phoneNormalized: { type: string }
+    CustomerRecord:
+      allOf:
+        - $ref: '#/components/schemas/Customer'
+        - required: [latestSource, latestAppointmentStatus, visitCount, totalVnd, lastVisitDate, latestStaffName]
+          properties:
+            latestSource: { enum: [ads, organic, walk_in, null] }
+            latestAppointmentStatus: { enum: [active, cancelled, null] }
+            visitCount: { type: integer, minimum: 0 }
+            totalVnd: { type: integer, minimum: 0 }
+            lastVisitDate: { type: [string, 'null'], format: date }
+            latestStaffName: { type: [string, 'null'] }
+    CustomerHistory:
+      type: object
+      required: [customer, appointments, bills, cancellations, counts, nextCursors]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        appointments: { type: array, items: { $ref: './api-phase2.openapi.yaml#/components/schemas/Appointment' } }
+        bills: { type: array, items: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill' } }
+        cancellations:
+          type: array
+          items:
+            oneOf:
+              - required: [id, kind, appointment, cancelledAt]
+                properties:
+                  id: { $ref: '#/components/schemas/Id' }
+                  kind: { const: appointment }
+                  appointment: { $ref: './api-phase2.openapi.yaml#/components/schemas/Appointment' }
+                  cancelledAt: { type: string, format: date-time }
+              - required: [id, kind, bill, cancelledAt, reason]
+                properties:
+                  id: { $ref: '#/components/schemas/Id' }
+                  kind: { const: bill }
+                  bill: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill' }
+                  cancelledAt: { type: string, format: date-time }
+                  reason: { type: string }
+        counts:
+          type: object
+          required: [appointments, bills, cancellations]
+          additionalProperties: { type: integer, minimum: 0 }
+        nextCursors:
+          type: object
+          required: [appointments, bills, cancellations]
+          additionalProperties: { type: [string, 'null'] }
+    PayrollRow:
+      type: object
+      required: [id, staffId, staffName, rateBp, billCount, baseVnd, commissionVnd, penaltyVnd, netVnd]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        staffId: { $ref: '#/components/schemas/Id' }
+        staffName: { type: string }
+        rateBp: { $ref: '#/components/schemas/RateBp' }
+        billCount: { type: integer, minimum: 0 }
+        baseVnd: { type: integer, minimum: 0 }
+        commissionVnd: { type: integer, minimum: 0 }
+        penaltyVnd: { type: integer, minimum: 0 }
+        netVnd: { type: integer }
