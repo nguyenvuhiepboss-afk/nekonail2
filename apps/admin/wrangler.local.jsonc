@@ -1,0 +1,14 @@
+{
+  // D1 local only. Configure a separate real binding per Pages environment.
+  "name": "nekonail-admin",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-19",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nekonail-admin-local",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

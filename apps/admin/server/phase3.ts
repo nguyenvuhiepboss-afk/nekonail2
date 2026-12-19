@@ -1,0 +1,138 @@
+import { readCursor } from './d1.ts';
+import type { AdminDatabase, AdminRepository } from './d1.ts';
+import { idPattern, invalid, jsonBody, missing, requestKey } from './http.ts';
+import { AdminMutations, rateLimitWrite } from './mutations.ts';
+import { payroll } from './payroll.ts';
+import { allow, businessClock, data, date, integer, oneOf, string } from './phase2.ts';
+
+const newest = ['\uffff', '\uffff', '\uffff'];
+const roles = ['admin', 'staff'] as const;
+
+function cursor(params: URLSearchParams, field: string): string[] | null {
+  const input = params.get(field);
+  if (input === null) return null;
+  if (input.length > 2048) invalid(field);
+  try {
+    return readCursor(input);
+  } catch {
+    invalid(field);
+  }
+}
+
+function listCursor(params: URLSearchParams, kind: string): string | null {
+  const key = cursor(params, 'cursor');
+  if (!key) return null;
+  if (key[0] !== kind || key[1] !== 'id' || !idPattern.test(key[2])) invalid('cursor');
+  return key[2];
+}
+
+function limit(params: URLSearchParams): number {
+  const input = params.get('limit') ?? '50';
+  if (!/^(?:[1-9][0-9]?|100)$/.test(input)) invalid('limit');
+  return Number(input);
+}
+
+function userRole(value: unknown) {
+  return oneOf(value, 'role', roles);
+}
+
+function storeTime(value: unknown, field: string) {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) invalid(field);
+  return value;
+}
+
+function period(params: URLSearchParams) {
+  const from = date(params.get('from'), 'from');
+  const to = date(params.get('to'), 'to');
+  if (from > to) invalid('to');
+  const staffId = params.get('staffId');
+  if (staffId !== null && !idPattern.test(staffId)) invalid('staffId');
+  return { from, to, staffId };
+}
+
+export async function handlePhase3(
+  request: Request, path: string, db: AdminDatabase, repository: AdminRepository,
+  actor: string, requestId: string, now: () => Date,
+): Promise<Response | undefined> {
+  const method = request.method;
+  const params = new URL(request.url).searchParams;
+  const customerId = path.match(/^\/api\/customers\/([^/]+)$/)?.[1];
+  if (path === '/api/customers') {
+    allow(method, 'GET');
+    const q = params.get('q') ?? '';
+    if (q.length > 200) invalid('q');
+    return data(await repository.listCustomers(q, limit(params), listCursor(params, 'customers')));
+  }
+  if (customerId) {
+    allow(method, 'GET');
+    if (!idPattern.test(customerId)) missing();
+    const details = await repository.getCustomerHistory(customerId, limit(params), {
+      appointments: cursor(params, 'appointmentsCursor') ?? newest,
+      bills: cursor(params, 'billsCursor') ?? newest,
+      cancellations: cursor(params, 'cancellationsCursor') ?? newest,
+    });
+    if (!details) missing();
+    return data(details);
+  }
+  if (path === '/api/reports/revenue' || path === '/api/reports/payroll') {
+    allow(method, 'GET');
+    const { from, to, staffId } = period(params);
+    if (path.endsWith('/revenue')) return data(await repository.getRevenue(from, to, staffId ?? undefined));
+    const nextMonth = new Date(from + 'T00:00:00Z');
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1, 0);
+    const fullMonth = from.endsWith('-01') && nextMonth.toISOString().slice(0, 10) === to;
+    if (from !== to && !fullMonth) invalid('to');
+    return data(await payroll(db, from, to, fullMonth, staffId, limit(params), listCursor(params, 'payroll')));
+  }
+
+  const storeRoute = path === '/api/store';
+  const usersRoute = path === '/api/users';
+  const target = path.match(/^\/api\/users\/([^/]+)(\/commissions)?$/);
+  if (!storeRoute && !usersRoute && !target) return;
+  if (target && !idPattern.test(target[1])) missing();
+  if (storeRoute) allow(method, 'GET', 'PATCH');
+  else if (usersRoute) allow(method, 'GET', 'POST');
+  else allow(method, target?.[2] ? 'POST' : 'PATCH');
+
+  const current = now();
+  const { day } = businessClock(current);
+  if (method === 'GET') {
+    if (usersRoute) return data(await repository.listUsers(day, limit(params), listCursor(params, 'users')));
+    const store = await repository.getStore();
+    if (!store) missing();
+    return data(store);
+  }
+
+  await rateLimitWrite(db, actor, current);
+  const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), current);
+  if (storeRoute) {
+    const body = await jsonBody(request, ['name', 'address', 'openTime', 'closeTime']);
+    if (!Object.keys(body).length) invalid('body');
+    return mutations.changeStore({
+      name: body.name === undefined ? undefined : string(body.name, 'name', 120),
+      address: body.address === undefined ? undefined : string(body.address, 'address', 250),
+      openTime: storeTime(body.openTime, 'openTime'), closeTime: storeTime(body.closeTime, 'closeTime'),
+    });
+  }
+  if (usersRoute) {
+    const body = await jsonBody(request, ['fullName', 'email', 'role']);
+    const email = string(body.email, 'email', 254).toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) invalid('email');
+    return mutations.createUser({ fullName: string(body.fullName, 'fullName', 120), email, role: userRole(body.role) }, day);
+  }
+  if (!target) missing();
+  if (target[2]) {
+    const body = await jsonBody(request, ['rateBp', 'effectiveFrom']);
+    const rate = integer(body.rateBp, 'rateBp', 0);
+    if (rate > 10_000 || rate % 50) invalid('rateBp');
+    // Keep the date check in the transaction so retries of a previous day's accepted edit still succeed.
+    return mutations.createCommission(target[1], rate, date(body.effectiveFrom, 'effectiveFrom'), day);
+  }
+  const body = await jsonBody(request, ['role', 'isActive']);
+  if (!Object.keys(body).length) invalid('body');
+  if (body.isActive !== undefined && typeof body.isActive !== 'boolean') invalid('isActive');
+  return mutations.changeUser(target[1], {
+    role: body.role === undefined ? undefined : userRole(body.role), isActive: body.isActive,
+  }, day);
+}

@@ -1,0 +1,397 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { handleAdminRequest } from '../server/api.ts';
+
+const base = process.env.API_URL ?? 'http://127.0.0.1:4178';
+const executablePath = process.env.CHROMIUM_PATH;
+const issuer = 'https://identity.example.invalid';
+const fixedTime = new Date('2026-12-21T03:00:00Z');
+const photos = [1, 2].map((index) =>
+  fileURLToPath(
+    new URL(`../src/demo-assets/bill-${index}.webp`, import.meta.url),
+  ),
+);
+
+function fixture(interruptAfterStore) {
+  const sqlite = new DatabaseSync(':memory:');
+  const folder = new URL('../migrations/', import.meta.url);
+  for (const migration of readdirSync(folder).sort()) {
+    sqlite.exec(readFileSync(new URL(migration, folder), 'utf8'));
+  }
+  sqlite.exec(
+    readFileSync(
+      new URL('../fixtures/admin-demo.sql', import.meta.url),
+      'utf8',
+    ),
+  );
+  sqlite
+    .prepare(
+      `INSERT INTO users
+    (id, full_name, email_normalized, identity_issuer, identity_sub, role)
+    VALUES ('admin2', 'Quản trị thử', 'admin2@example.invalid', ?, 'second-admin', 'admin')`,
+    )
+    .run(issuer);
+  const prepare = (sql, params = []) => {
+    const rows = () => sqlite.prepare(sql).all(...params);
+    return {
+      bind: (...values) => prepare(sql, values),
+      first: async () => rows()[0] ?? null,
+      all: async () => ({ results: rows() }),
+      execute: () => ({ results: rows() }),
+    };
+  };
+  const db = {
+    prepare,
+    async batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map((statement) => statement.execute());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+  let loseStoredImageResponse = interruptAfterStore;
+  let disconnectBeforeSecondImage = !interruptAfterStore;
+  let loseAppointmentResponse = true;
+  const writes = [];
+  const uploadResults = [];
+  const stored = new Map();
+  const images = {
+    async head(id) {
+      return stored.get(id) ?? null;
+    },
+    async get(id) {
+      const value = stored.get(id);
+      return value ? { ...value, body: new Response(value.bytes).body } : null;
+    },
+    async put(id, bytes, metadata) {
+      if (stored.has(id)) return null;
+      const value = { ...metadata, size: bytes.byteLength, bytes };
+      stored.set(id, value);
+      if (stored.size === 2 && loseStoredImageResponse) {
+        loseStoredImageResponse = false;
+        throw new Error('Test interruption after storing the second image');
+      }
+      return value;
+    },
+  };
+  async function attach(page, subject) {
+    await page.route('**/api/**', async (route) => {
+      const input = route.request();
+      const method = input.method();
+      const headers = new Headers(await input.allHeaders());
+      const body = input.postDataBuffer() ?? undefined;
+      const request = new Request(input.url(), { method, headers, body });
+      const path = new URL(input.url()).pathname;
+      if (method !== 'GET')
+        writes.push({ path, key: headers.get('idempotency-key'), body });
+      if (
+        method === 'PUT' &&
+        stored.size === 1 &&
+        disconnectBeforeSecondImage
+      ) {
+        disconnectBeforeSecondImage = false;
+        return route.abort('internetdisconnected');
+      }
+      const response = await handleAdminRequest(
+        request,
+        db,
+        async () => ({ issuer, subject, email: '', emailVerified: false }),
+        async () => new Response(null, { status: 404 }),
+        { phase2: true, images, now: () => fixedTime },
+      );
+      if (
+        loseAppointmentResponse &&
+        response.ok &&
+        method === 'POST' &&
+        path === '/api/appointments'
+      ) {
+        loseAppointmentResponse = false;
+        return route.abort('internetdisconnected');
+      }
+      const responseBody = Buffer.from(await response.arrayBuffer());
+      if (method === 'PUT')
+        uploadResults.push([response.status, responseBody.toString()]);
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: responseBody,
+      });
+    });
+  }
+  return { sqlite, stored, writes, uploadResults, attach };
+}
+
+const browser = await chromium.launch({ executablePath });
+const nav = (page, label) =>
+  page.locator('.bottom-nav').getByRole('button', { name: label, exact: true });
+const row = (page, name) =>
+  page.locator('.day-entry').filter({ hasText: name });
+const sheet = (page) => page.getByRole('dialog');
+
+async function fillAppointment(page, name, phone) {
+  const form = page.locator('.inline-appointment');
+  await form.getByRole('textbox', { name: 'Giờ hẹn' }).fill('1400');
+  await form.getByRole('textbox', { name: 'Tên khách' }).fill(name);
+  await form.getByRole('textbox', { name: 'Số điện thoại' }).fill(phone);
+  await form.getByRole('button', { name: /Ghi vào ngày/ }).tap();
+  return form;
+}
+
+try {
+  for (const width of [320, 360, 390, 430]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: 'reduce',
+    });
+    const interruptAfterStore = width === 320 || width === 390;
+    const data = fixture(interruptAfterStore);
+    const otherContext = await browser.newContext({
+      viewport: { width, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    try {
+      const page = await context.newPage();
+      await page.clock.setFixedTime(fixedTime);
+      page.setDefaultTimeout(8_000);
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await data.attach(page, 'demo-admin');
+      await page.goto(base);
+      await page.getByRole('button', { name: 'Thêm lịch hẹn' }).tap();
+      const customer = `Khách thử ${width}`;
+      const inline = await fillAppointment(page, customer, '0100000081');
+
+      await inline
+        .getByRole('alert')
+        .getByText(/Kiểm tra kết nối/)
+        .waitFor();
+      await inline.getByRole('button', { name: /Ghi vào ngày/ }).tap();
+      const entry = row(page, customer);
+      await entry.locator('summary').waitFor();
+      const [first, retry] = data.writes;
+      assert.equal(first.key, retry.key);
+      assert.deepEqual(first.body, retry.body);
+      assert.equal(
+        data.sqlite
+          .prepare(
+            'SELECT count(*) AS n FROM appointments a JOIN customers c ON c.id = a.customer_id WHERE c.full_name = ?',
+          )
+          .get(customer).n,
+        1,
+      );
+      assert.equal(await entry.locator('.staff-short').count(), 0);
+
+      await entry.locator('summary').tap();
+      await entry.getByRole('button', { name: 'Sửa lịch' }).tap();
+      await sheet(page).getByRole('textbox', { name: 'Giờ hẹn' }).fill('1520');
+      await sheet(page)
+        .getByRole('button', { name: 'Lưu lịch', exact: true })
+        .tap();
+      await entry.locator('summary').getByText('15:20').waitFor();
+      if (
+        !(await entry
+          .getByRole('button', { name: 'Ghi bill', exact: true })
+          .isVisible())
+      ) {
+        await entry.locator('summary').tap();
+      }
+      await entry.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
+      const create = sheet(page);
+      assert.equal(
+        await create.locator('form input').first().getAttribute('name'),
+        'amount',
+      );
+      await create
+        .getByRole('textbox', { name: 'Tổng tiền bill (đ)' })
+        .pressSequentially('650');
+      await create.getByLabel('Nhân viên làm').selectOption('u1');
+      await create.getByLabel('Ảnh trong bill').setInputFiles(photos);
+      await create.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
+
+      await sheet(page).getByText('Ảnh 2 chưa tải xong').waitFor();
+      assert.equal(
+        await sheet(page)
+          .getByRole('button', { name: 'Duyệt bill', exact: true })
+          .isDisabled(),
+        true,
+      );
+      assert.equal(
+        data.stored.size,
+        interruptAfterStore ? 2 : 1,
+        JSON.stringify(data.uploadResults),
+      );
+      await page.reload();
+      await page
+        .getByRole('button', { name: new RegExp(`#NK-.*${customer}`) })
+        .tap();
+      await sheet(page)
+        .getByLabel('Chọn lại đúng ảnh 2')
+        .setInputFiles(photos[1]);
+      await sheet(page).getByText('bill-2.webp').waitFor();
+      await sheet(page).getByRole('button', { name: 'Thử tải ảnh 2' }).tap();
+      await sheet(page)
+        .getByRole('button', { name: 'Mở ảnh bill 2' })
+        .waitFor();
+      await sheet(page).getByRole('button', { name: 'Mở ảnh bill 2' }).tap();
+      const enlarged = sheet(page).getByAltText(
+        'Ảnh 2 trong bill, kích thước lớn',
+      );
+      await enlarged.waitFor();
+      assert.match(
+        await enlarged.getAttribute('src'),
+        /^\/api\/bills\/.+\/images\//,
+      );
+      await enlarged.evaluate((img) => img.decode());
+      await sheet(page).getByRole('button', { name: 'Thu gọn ảnh' }).tap();
+      assert.equal(data.stored.size, 2);
+      assert.equal(
+        data.sqlite
+          .prepare(
+            "SELECT count(*) AS n FROM bill_images WHERE state = 'ready' AND id NOT IN ('i1', 'i2')",
+          )
+          .get().n,
+        2,
+      );
+
+      const other = await otherContext.newPage();
+      await other.clock.setFixedTime(fixedTime);
+      other.setDefaultTimeout(8_000);
+      await data.attach(other, 'second-admin');
+      await other.goto(base);
+      await other
+        .getByRole('button', { name: new RegExp(`#NK-.*${customer}`) })
+        .tap();
+      await sheet(other)
+        .getByRole('navigation', { name: 'Duyệt bill liên tiếp' })
+        .waitFor();
+      const queue = sheet(other).getByRole('navigation', {
+        name: 'Duyệt bill liên tiếp',
+      });
+      assert.equal(
+        await queue.getByRole('button', { name: '← Trước' }).isDisabled(),
+        true,
+      );
+      await queue.getByRole('button', { name: 'Tiếp →' }).tap();
+      await sheet(other).getByText('2/2 chờ duyệt').waitFor();
+      assert.equal(
+        await queue.getByRole('button', { name: 'Tiếp →' }).isDisabled(),
+        true,
+      );
+      await queue.getByRole('button', { name: '← Trước' }).tap();
+      await sheet(other).getByText('1/2 chờ duyệt').waitFor();
+      await Promise.all(
+        [page, other].map((tab) =>
+          sheet(tab)
+            .getByRole('button', { name: 'Duyệt bill', exact: true })
+            .tap(),
+        ),
+      );
+      await Promise.all(
+        [page, other].map((tab) =>
+          tab
+            .getByRole('status')
+            .getByText(/Đã duyệt bill|Bill đã được duyệt ở phiên khác/)
+            .waitFor(),
+        ),
+      );
+      assert.equal(
+        data.sqlite
+          .prepare(
+            "SELECT count(*) AS n FROM audit_log WHERE action = 'bill.approve'",
+          )
+          .get().n,
+        1,
+      );
+
+      await other.reload();
+      const revenue = other.locator('.home-metrics .featured');
+      await revenue.getByText('650.000đ').waitFor();
+      assert.equal(
+        await other
+          .locator('.home-pending-row')
+          .filter({ hasText: customer })
+          .count(),
+        0,
+      );
+      await nav(other, 'Bill').tap();
+      await other
+        .getByRole('group', { name: 'Lọc bill theo thời gian' })
+        .getByRole('button', { name: 'Tuần' })
+        .tap();
+      await other
+        .getByRole('group', { name: 'Lọc bill theo trạng thái' })
+        .getByRole('button', { name: 'Đã duyệt' })
+        .tap();
+      await other.getByLabel('Nhân viên làm').selectOption('u1');
+      await other.locator('.bill-summary').getByText('650.000đ').waitFor();
+      await other.locator('.bill-summary').getByText('1 bill').waitFor();
+      assert.equal(await other.locator('.bill-card').count(), 1);
+      assert.equal(
+        data.sqlite
+          .prepare(
+            "SELECT count(*) AS n FROM bills WHERE total_amount_vnd = 650000 AND status = 'approved'",
+          )
+          .get().n,
+        1,
+      );
+
+      await page.reload();
+      await nav(page, 'Lịch hẹn').tap();
+      await row(page, customer)
+        .locator('.staff-short')
+        .getByText('L', { exact: true })
+        .waitFor();
+      await page
+        .getByRole('searchbox', { name: 'Tìm tên hoặc SĐT' })
+        .fill('+84 100 000 081');
+      await row(page, customer).locator('summary').waitFor();
+      assert.equal(await page.locator('.day-entry').count(), 1);
+      await page.getByRole('searchbox', { name: 'Tìm tên hoặc SĐT' }).fill('');
+      const cancelName = 'Lịch sẽ hủy';
+      await fillAppointment(page, cancelName, '0100000082');
+      const cancelled = row(page, cancelName);
+      await cancelled.locator('summary').tap();
+      await cancelled.getByRole('button', { name: 'Hủy lịch' }).tap();
+      await sheet(page)
+        .getByRole('button', { name: 'Xác nhận hủy lịch' })
+        .tap();
+      await cancelled.waitFor({ state: 'detached' });
+      assert.equal(
+        data.sqlite
+          .prepare(
+            `SELECT a.status FROM appointments a
+        JOIN customers c ON c.id = a.customer_id WHERE c.full_name = ?`,
+          )
+          .get(cancelName).status,
+        'cancelled',
+      );
+      assert.deepEqual(errors, []);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+        true,
+      );
+      console.log(
+        `PASS ${width}px: lịch, mất phản hồi, tải lại, 2 ảnh và 2 phiên duyệt`,
+      );
+    } finally {
+      await otherContext.close();
+      await context.close();
+      data.sqlite.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

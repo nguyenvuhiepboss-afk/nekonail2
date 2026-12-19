@@ -1,0 +1,162 @@
+import { normalizePhone } from './d1.ts';
+import type { AdminDatabase, AdminRepository, Appointment } from './d1.ts';
+import { ApiProblem, idPattern, invalid, isDate, jsonBody, keyPattern, missing, requestKey } from './http.ts';
+import { handleBillImage } from './images.ts';
+import type { BillImageStore } from './images.ts';
+import { AdminMutations, rateLimitWrite } from './mutations.ts';
+
+export interface Phase2Options {
+  phase2?: boolean;
+  images?: BillImageStore;
+  now?: () => Date;
+}
+
+const vietnamClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const appointmentFields = ['appointmentDate', 'appointmentTime', 'source', 'depositVnd'];
+const appointmentSources = ['ads', 'organic', 'walk_in'] as const;
+const paymentMethods = ['cash', 'bank_transfer'] as const;
+
+export function date(value: unknown, field: string) {
+  if (typeof value !== 'string' || !isDate(value)) invalid(field);
+  return value;
+}
+
+function time(value: unknown) {
+  if (typeof value !== 'string' || !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) invalid('appointmentTime');
+  return value;
+}
+
+export function integer(value: unknown, field: string, min: number) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) invalid(field);
+  return value;
+}
+
+export function string(value: unknown, field: string, max: number) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) invalid(field);
+  return value.trim();
+}
+
+function id(value: unknown, field: string) {
+  if (typeof value !== 'string' || !idPattern.test(value)) invalid(field);
+  return value;
+}
+
+export function oneOf<T extends string>(value: unknown, field: string, allowed: readonly T[]): T {
+  const found = allowed.find((item) => item === value);
+  if (found === undefined) invalid(field);
+  return found;
+}
+
+function uploadKeys(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 5 || new Set(value).size !== value.length
+      || !value.every((key) => typeof key === 'string' && keyPattern.test(key))) invalid('uploadKeys');
+  return value;
+}
+
+export function allow(method: string, ...methods: string[]) {
+  if (!methods.includes(method)) {
+    throw new ApiProblem(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', undefined,
+      { Allow: methods.join(', ') });
+  }
+}
+
+export function data(value: unknown) {
+  return Response.json({ data: value });
+}
+
+export function businessClock(now: Date) {
+  const parts = Object.fromEntries(vietnamClock.formatToParts(now).map(({ type, value }) => [type, value]));
+  return { day: [parts.year, parts.month, parts.day].join('-'), time: [parts.hour, parts.minute].join(':') };
+}
+
+export async function handlePhase2(
+  request: Request, path: string, db: AdminDatabase, repository: AdminRepository,
+  actor: string, requestId: string, options: Phase2Options,
+): Promise<Response | undefined> {
+  const method = request.method;
+  if (path === '/api/today') {
+    allow(method, 'GET');
+    const { day, time } = businessClock(options.now?.() ?? new Date());
+    return data(await repository.getToday(day, time));
+  }
+  if (path === '/api/staff') {
+    allow(method, 'GET');
+    return data({ items: await repository.listActiveWorkers() });
+  }
+  const appointment = path.match(/^\/api\/appointments\/([^/]+)(\/cancel)?$/);
+  const billState = path.match(/^\/api\/bills\/([^/]+)\/(approve|cancel)$/);
+  const image = path.match(/^\/api\/bills\/([^/]+)\/images\/([^/]+)$/);
+  const newAppointment = path === '/api/appointments' && method === 'POST';
+  const newBill = path === '/api/bills' && method === 'POST';
+  if (!newAppointment && !newBill && !appointment && !billState && !image) return;
+
+  const now = options.now?.() ?? new Date();
+  if (image) {
+    allow(method, 'GET', 'PUT');
+    if (!idPattern.test(image[1]) || !idPattern.test(image[2])) missing();
+    if (method === 'PUT') await rateLimitWrite(db, actor, now);
+    return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now);
+  }
+  if (appointment) {
+    if (appointment[2]) allow(method, 'POST');
+    else allow(method, 'GET', 'PATCH');
+    if (!idPattern.test(appointment[1])) missing();
+    if (method === 'GET') {
+      const row = await repository.getAppointment(appointment[1]);
+      if (!row) missing();
+      return data(row);
+    }
+  }
+  if (billState) {
+    allow(method, 'POST');
+    if (!idPattern.test(billState[1])) missing();
+  }
+
+  await rateLimitWrite(db, actor, now);
+  const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
+  if (newAppointment) {
+    const body = await jsonBody(request, ['fullName', 'phoneRaw', 'customerId', ...appointmentFields]);
+    const phoneRaw = string(body.phoneRaw, 'phoneRaw', 32);
+    if (!normalizePhone(phoneRaw)) invalid('phoneRaw');
+    return mutations.createAppointment({
+      fullName: string(body.fullName, 'fullName', 120), phoneRaw,
+      customerId: body.customerId === undefined ? undefined : id(body.customerId, 'customerId'),
+      appointmentDate: date(body.appointmentDate, 'appointmentDate'), appointmentTime: time(body.appointmentTime),
+      source: body.source === undefined ? 'organic' : oneOf(body.source, 'source', appointmentSources),
+      depositVnd: body.depositVnd === undefined ? 0 : integer(body.depositVnd, 'depositVnd', 0),
+    });
+  }
+  if (newBill) {
+    const body = await jsonBody(request, ['appointmentId', 'staffId', 'businessDate', 'totalAmountVnd', 'paymentMethod', 'uploadKeys']);
+    const keys = uploadKeys(body.uploadKeys);
+    if (keys.length && !options.images) throw new ApiProblem(503, 'UNAVAILABLE', 'Chưa cấu hình kho ảnh.');
+    return mutations.createBill({
+      appointmentId: id(body.appointmentId, 'appointmentId'), staffId: id(body.staffId, 'staffId'),
+      businessDate: date(body.businessDate, 'businessDate'), totalAmountVnd: integer(body.totalAmountVnd, 'totalAmountVnd', 1),
+      paymentMethod: oneOf(body.paymentMethod, 'paymentMethod', paymentMethods), uploadKeys: keys,
+    });
+  }
+  if (appointment) {
+    const cancelling = Boolean(appointment[2]);
+    const body = await jsonBody(request, cancelling ? ['revision'] : ['revision', ...appointmentFields]);
+    const delta: Partial<Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'source' | 'depositVnd' | 'revision'>> = {};
+    if (body.revision !== undefined) delta.revision = integer(body.revision, 'revision', 1);
+    if (!cancelling) {
+      if (!appointmentFields.some((field) => body[field] !== undefined)) invalid('body');
+      if (body.appointmentDate !== undefined) delta.appointmentDate = date(body.appointmentDate, 'appointmentDate');
+      if (body.appointmentTime !== undefined) delta.appointmentTime = time(body.appointmentTime);
+      if (body.source !== undefined) delta.source = oneOf(body.source, 'source', appointmentSources);
+      if (body.depositVnd !== undefined) delta.depositVnd = integer(body.depositVnd, 'depositVnd', 0);
+    }
+    return mutations.changeAppointment(appointment[1], delta, cancelling);
+  }
+  if (billState) {
+    const cancelling = billState[2] === 'cancel';
+    const body = await jsonBody(request, cancelling ? ['reason'] : []);
+    return mutations.changeBill(billState[1], cancelling ? string(body.reason, 'reason', 500) : undefined);
+  }
+}

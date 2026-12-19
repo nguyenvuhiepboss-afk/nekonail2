@@ -7,15 +7,18 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "vite --mode demo",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.d1.json && vite build",
+    "test": "node --experimental-strip-types --test server/*.test.mjs src/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

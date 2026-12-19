@@ -1,0 +1,293 @@
+openapi: 3.1.0
+info:
+  title: Neko Nail Admin API đợt 2
+  version: 2.0.0
+  description: Mở trong Preview dùng dữ liệu giả. API đọc đợt 1 có hợp đồng riêng.
+servers:
+  - url: /api
+security:
+  - Access: []
+paths:
+  /today:
+    get:
+      operationId: getToday
+      responses:
+        '200':
+          description: Tổng theo ngày Việt Nam và hàng chờ trên mọi ngày
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [date, revenueVnd, approvedCount, activeCount, upcomingCount, pendingCount, pendingBills, upcomingAppointments]
+                    properties:
+                      date: { type: string, format: date }
+                      revenueVnd: { $ref: '#/components/schemas/Money' }
+                      approvedCount: &count { type: integer, minimum: 0 }
+                      activeCount: *count
+                      upcomingCount: *count
+                      pendingCount: *count
+                      pendingBills:
+                        type: array
+                        maxItems: 50
+                        items: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill' }
+                      upcomingAppointments:
+                        type: array
+                        maxItems: 10
+                        items: { $ref: '#/components/schemas/Appointment' }
+        default: &error { $ref: '#/components/responses/Error' }
+  /staff:
+    get:
+      operationId: listActiveWorkers
+      responses:
+        '200':
+          description: Tài khoản đang hoạt động có thể được chọn làm người thực hiện
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, fullName]
+                          properties:
+                            id: &id { $ref: './api-foundation.openapi.yaml#/components/schemas/Id' }
+                            fullName: { type: string }
+        default: *error
+  /appointments:
+    post:
+      operationId: createAppointment
+      parameters: &writeParams
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAppointment' }
+      responses:
+        '200': &appointment { $ref: '#/components/responses/Appointment' }
+        '201': *appointment
+        default: *error
+  /appointments/{id}:
+    parameters: &idParams
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getAppointment
+      responses:
+        '200': *appointment
+        default: *error
+    patch:
+      operationId: updateAppointment
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppointmentEdit' }
+      responses:
+        '200': *appointment
+        default: *error
+  /appointments/{id}/cancel:
+    parameters: *idParams
+    post:
+      operationId: cancelAppointment
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revision: &revision { type: integer, minimum: 1 }
+      responses:
+        '200': *appointment
+        default: *error
+  /bills:
+    post:
+      operationId: createBill
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewBill' }
+      responses:
+        '200': &bill { $ref: '#/components/responses/Bill' }
+        '201': *bill
+        default: *error
+  /bills/{id}/approve:
+    parameters: *idParams
+    post:
+      operationId: approveBill
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200': *bill
+        default: *error
+  /bills/{id}/cancel:
+    parameters: *idParams
+    post:
+      operationId: cancelBill
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200': *bill
+        default: *error
+  /bills/{billId}/images/{imageId}:
+    parameters:
+      - { name: billId, in: path, required: true, schema: *id }
+      - { name: imageId, in: path, required: true, schema: *id }
+    get:
+      operationId: getBillImage
+      responses:
+        '200':
+          description: Ảnh truy xuất qua máy chủ, private no-store
+          content: &binaryImage
+            image/webp: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+        default: *error
+    put:
+      operationId: putBillImage
+      parameters: *writeParams
+      requestBody:
+        required: true
+        description: Tối đa 5.000.000 byte và 1600 px mỗi cạnh, ảnh tĩnh đã bỏ metadata
+        content: *binaryImage
+      responses:
+        '200':
+          description: Metadata ảnh cho trình duyệt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill/properties/images/items' }
+        default: *error
+components:
+  securitySchemes:
+    Access:
+      type: apiKey
+      in: header
+      name: Cf-Access-Jwt-Assertion
+  parameters:
+    Id: { name: id, in: path, required: true, schema: *id }
+    Origin: { name: Origin, in: header, required: true, schema: { type: string, format: uri } }
+    Key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: &key { type: string, pattern: '^[A-Za-z0-9._~-]{1,128}$' }
+      description: Gửi lại cùng khóa và nội dung khi thử lại. Khác nội dung trả 409.
+  responses:
+    Appointment:
+      description: Lịch đã lưu
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Appointment' }
+    Bill:
+      description: Bill và trạng thái ảnh hiện tại
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill' }
+    Error:
+      description: Lỗi phiên, quyền, dữ liệu, xung đột, dung lượng, tần suất hoặc phụ thuộc
+      headers:
+        X-Request-ID: { schema: { type: string, format: uuid } }
+        Retry-After: { description: Có khi trả 429, schema: { type: integer } }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message, requestId]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  requestId: { type: string, format: uuid }
+                  customerId: *id
+                  billId: *id
+                  fields: { type: object, additionalProperties: { type: string } }
+  schemas:
+    Money: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    Appointment:
+      allOf:
+        - $ref: './api-foundation.openapi.yaml#/components/schemas/Appointment'
+        - type: object
+          required: [revision]
+          properties:
+            revision: *revision
+    NewAppointment:
+      type: object
+      additionalProperties: false
+      required: [fullName, phoneRaw, appointmentDate, appointmentTime]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        phoneRaw: { type: string, minLength: 1, maxLength: 32 }
+        customerId: *id
+        appointmentDate: &date { type: string, format: date }
+        appointmentTime: &time { type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }
+        source: &source { type: string, enum: [ads, organic, walk_in] }
+        depositVnd: &money { $ref: '#/components/schemas/Money' }
+    AppointmentEdit:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - required: [appointmentDate]
+        - required: [appointmentTime]
+        - required: [source]
+        - required: [depositVnd]
+      properties:
+        revision: *revision
+        appointmentDate: *date
+        appointmentTime: *time
+        source: *source
+        depositVnd: *money
+    NewBill:
+      type: object
+      additionalProperties: false
+      required: [appointmentId, staffId, businessDate, totalAmountVnd, paymentMethod]
+      properties:
+        appointmentId: *id
+        staffId: *id
+        businessDate: *date
+        totalAmountVnd: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        paymentMethod: { type: string, enum: [bank_transfer, cash] }
+        uploadKeys: { type: array, maxItems: 5, uniqueItems: true, items: *key }

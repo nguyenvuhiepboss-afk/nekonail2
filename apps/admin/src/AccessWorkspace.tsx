@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import App, { Brand } from './App';
+import {
+  ApiError,
+  getAdmin,
+  getStaff,
+  getWorkspace,
+  type StaffMember,
+  type WorkspaceData,
+} from './adminApi';
+import type { User } from './model';
+import { localDay } from './model';
+import { useAdminActions } from './useAdminActions';
+
+type Status =
+  | { kind: 'loading' | 'signedOut' }
+  | {
+      kind: 'ready';
+      user: User;
+      data: WorkspaceData;
+      staff?: StaffMember[];
+      signal: AbortSignal;
+      refreshState?: 'loading' | 'failed';
+    }
+  | { kind: 'error'; error: unknown };
+
+export default function AccessWorkspace() {
+  const [status, setStatus] = useState<Status>({ kind: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const request = useRef<AbortController>(null);
+  const currentUser = useRef<string | undefined>(undefined);
+  const phase2 = useRef(false);
+  const refreshRequest = useRef(0);
+
+  const revoke = useCallback((error: ApiError) => {
+    request.current?.abort();
+    setStatus({ kind: 'error', error });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const signal = request.current!.signal;
+    const revision = ++refreshRequest.current;
+    try {
+      const [data, staff] = await Promise.all([
+        getWorkspace(signal, phase2.current),
+        phase2.current ? getStaff(signal) : undefined,
+      ]);
+      signal.throwIfAborted();
+      if (revision === refreshRequest.current) {
+        setStatus((current) =>
+          current.kind === 'ready'
+            ? { ...current, data, staff, refreshState: undefined }
+            : current,
+        );
+      }
+      return data;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        revoke(error);
+        throw error;
+      }
+      if (revision === refreshRequest.current) {
+        setStatus((current) =>
+          current.kind === 'ready'
+            ? { ...current, refreshState: 'failed' }
+            : current,
+        );
+      }
+    }
+  }, [revoke]);
+
+  function retryRefresh() {
+    setStatus((current) =>
+      current.kind === 'ready' ? { ...current, refreshState: 'loading' } : current,
+    );
+    void refresh().catch(() => {
+      // The refresh has already cleared the session, or was aborted on exit.
+    });
+  }
+
+  useEffect(() => {
+    function load() {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      currentUser.current = undefined;
+      const { signal } = controller;
+      setStatus({ kind: 'loading' });
+      void (async () => {
+        try {
+          const user = await getAdmin(signal);
+          const staff = await getStaff(signal).catch((error: unknown) => {
+            // Phase two is enabled only on the synthetic preview.
+            if (error instanceof ApiError && [404, 405].includes(error.status))
+              return undefined;
+            throw error;
+          });
+          if (signal.aborted) return;
+          phase2.current = staff !== undefined;
+          const data = await getWorkspace(signal, phase2.current);
+          if (!signal.aborted) {
+            currentUser.current = user.id;
+            setStatus({ kind: 'ready', user, data, staff, signal });
+          }
+        } catch (error) {
+          if (signal.aborted) return;
+          controller.abort();
+          setStatus({ kind: 'error', error });
+        }
+      })();
+    }
+
+    function clearWorkspace() {
+      request.current?.abort();
+      // Clear the workspace before the browser can retain it in history.
+      flushSync(() => setStatus({ kind: 'loading' }));
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) load();
+    }
+    function visibilityChanged() {
+      if (document.visibilityState !== 'visible') return;
+      const signal = request.current?.signal;
+      if (!signal || signal.aborted || !currentUser.current) return;
+      void getAdmin(signal)
+        .then(async (user) => {
+          if (signal.aborted) return;
+          if (currentUser.current !== user.id) load();
+          else if (phase2.current) await refresh();
+        })
+        .catch((error: unknown) => {
+          if (
+            !signal.aborted &&
+            error instanceof ApiError &&
+            [401, 403].includes(error.status)
+          ) {
+            revoke(error);
+          }
+        });
+    }
+
+    load();
+    window.addEventListener('pagehide', clearWorkspace);
+    window.addEventListener('pageshow', restore);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      request.current?.abort();
+      window.removeEventListener('pagehide', clearWorkspace);
+      window.removeEventListener('pageshow', restore);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
+  }, [attempt, refresh, revoke]);
+
+  function logout() {
+    request.current?.abort();
+    flushSync(() => setStatus({ kind: 'signedOut' }));
+    window.location.replace('/cdn-cgi/access/logout');
+  }
+
+  if (status.kind === 'ready') {
+    return (
+      <ReadyWorkspace
+        key={status.user.id}
+        status={status}
+        logout={logout}
+        revoke={revoke}
+        refresh={refresh}
+        retryRefresh={retryRefresh}
+      />
+    );
+  }
+
+  const error = status.kind === 'error' ? status.error : undefined;
+  const code = error instanceof ApiError ? error.status : undefined;
+  const signedOut = code === 401 || status.kind === 'signedOut';
+  const denied = code === 403;
+  const loading = status.kind === 'loading';
+  return (
+    <main className="session-main">
+      <Brand />
+      <div className="card pad session-card">
+        <h1>
+          {loading
+            ? 'Đang mở Neko Nail'
+            : signedOut
+              ? 'Cần đăng nhập'
+              : denied
+                ? 'Cần quyền Quản trị'
+                : 'Chưa tải được dữ liệu'}
+        </h1>
+        {loading ? (
+          <p role="status">Đang kiểm tra phiên và tải lịch hẹn, bill…</p>
+        ) : (
+          <>
+            <p role="alert">
+              {signedOut
+                ? 'Đăng nhập qua Cloudflare Access để tiếp tục.'
+                : denied
+                  ? 'Tài khoản hiện tại chưa có quyền Quản trị đang hoạt động.'
+                  : 'Kết nối máy chủ gặp lỗi. Vui lòng thử lại.'}
+            </p>
+            {error instanceof ApiError && error.requestId && (
+              <p className="note">Mã yêu cầu {error.requestId}</p>
+            )}
+            {signedOut ? (
+              <a className="primary" href="/">
+                Đăng nhập
+              </a>
+            ) : denied ? (
+              <button className="primary" type="button" onClick={logout}>
+                Đăng xuất
+              </button>
+            ) : (
+              <button
+                className="primary"
+                type="button"
+                onClick={() => setAttempt((value) => value + 1)}
+              >
+                Thử lại
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function ReadyWorkspace({
+  status,
+  logout,
+  revoke,
+  refresh,
+  retryRefresh,
+}: {
+  status: Extract<Status, { kind: 'ready' }>;
+  logout: () => void;
+  revoke: (error: ApiError) => void;
+  refresh: () => Promise<WorkspaceData | undefined>;
+  retryRefresh: () => void;
+}) {
+  const actions = useAdminActions({ signal: status.signal, refresh, revoke });
+  useEffect(() => {
+    const date = status.data.today?.date;
+    if (!date) return;
+    const timer = window.setInterval(() => {
+      if (date !== localDay()) {
+        void refresh().catch((error: unknown) => {
+          if (error instanceof ApiError && [401, 403].includes(error.status))
+            revoke(error);
+        });
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [status.data.today?.date, refresh, revoke]);
+  return (
+    <App
+      data={status.data}
+      session={{ user: status.user, logout, revoke, signal: status.signal }}
+      live={status.staff && { actions, staff: status.staff }}
+      refreshState={status.refreshState}
+      retryRefresh={retryRefresh}
+    />
+  );
+}
