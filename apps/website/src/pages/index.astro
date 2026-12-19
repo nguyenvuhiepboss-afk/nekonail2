@@ -1,0 +1,61 @@
+---
+const title = 'Neko Nail | Nail art mang dấu ấn riêng';
+const description = 'Neko Nail tại 11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội. Giờ mở cửa 09:00 - 20:30.';
+---
+
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href="https://nekonail.vn/" />
+    <style>
+      :root {
+        --paper: #F5EDE4;
+        --ink: #30221F;
+        --muted: #66554E;
+        --accent: #702F3D;
+        --rule: #C9B6A8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      main {
+        max-width: 560px;
+        width: 100%;
+        padding: 32px 24px;
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        background: #FBF5EF;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 2.25rem;
+        color: var(--accent);
+      }
+      p {
+        margin: 0 0 12px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Neko Nail</h1>
+      <p>Nail art mang dấu ấn riêng.</p>
+      <p>Khung dự án Astro đã sẵn sàng triển khai theo đặc tả website Neko Nail.</p>
+      <p>09:00 - 20:30 | 11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội</p>
+    </main>
+  </body>
+</html>
