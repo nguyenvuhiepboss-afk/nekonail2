@@ -175,3 +175,22 @@ test('Drive renews an expired access token before a later image read', async () 
   assert.ok(await store.head('image-1'));
   assert.equal(exchanges, 2);
 });
+
+test('Drive retries token exchange after a temporary failure', async () => {
+  let exchanges = 0;
+  const folderId = 'fixture-folder';
+  const store = imageStores.googleDriveImages(folderId,
+    { clientId: 'fixture', clientSecret: 'fixture', refreshToken: 'fixture' },
+    async (input) => {
+      if (input === 'https://oauth2.googleapis.com/token') {
+        exchanges++;
+        return exchanges === 1 ? new Response(null, { status: 503 }) : Response.json({ access_token: 'token-2' });
+      }
+      return Response.json({ id: 'image-1', parents: [folderId], trashed: false,
+        sha256Checksum: 'digest', mimeType: 'image/webp', size: '10',
+        appProperties: { billId: 'bill-1', imageId: 'image-1', digest: 'digest' } });
+    });
+  await assert.rejects(store.head('image-1'), { status: 503 });
+  assert.ok(await store.head('image-1'));
+  assert.equal(exchanges, 2);
+});

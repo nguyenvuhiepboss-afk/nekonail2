@@ -1,0 +1,19 @@
+# Cloudflare Preview của Neko Nail Admin V2
+
+## Deployment đã xác minh
+
+- Cloudflare Pages `nekonail-admin` báo triển khai thành công lúc 22:40 UTC ngày 19/12/2026. Deployment `0dc5d213-f3f9-40b9-97e8-ad5142a175ca` nhận 14 tài nguyên tĩnh, chạy Pages Functions và thuộc môi trường Preview.
+- [URL theo nhánh Preview](https://admin-v2-preview.nekonail-admin.pages.dev) và [URL của bản triển khai](https://0dc5d213.nekonail-admin.pages.dev) dùng HTTPS. Cả hai đang khóa truy cập do thiếu cấu hình Cloudflare Access.
+- Build từ commit `6a47e8f81e337f34744300ae8642abf2cd22f4b5` của [PR #1](https://github.com/nguyenvuhiepboss-afk/nekonail2/pull/1). PR còn mở dưới dạng nháp và chưa merge khi kiểm tra. Build, kiểm tra kiểu TypeScript và 45/45 kiểm thử trên đúng commit đều đạt. Repo chưa có script lint. Bản sửa Drive đang nằm trong worktree cần đưa lên commit mới rồi triển khai lại để nghiệm thu ảnh.
+- API deployment xác nhận binding `DB` trỏ tới D1 Preview `9c545525-5f8a-4d6a-a7d4-4072e79e134e`. Truy vấn D1 trực tiếp xác nhận 3 migration và fixture gồm 4 tài khoản giả, 4 lịch giả, 3 bill giả và 2 bản ghi ảnh giả. Các bản ghi ảnh này chỉ là metadata. Bốn bảng tương ứng trên D1 Production đều trống. [Cấu hình và kiểm tra D1](cloudflare-d1-setup.md)
+- Biến môi trường Preview đã đặt `ADMIN_PHASE2_DEMO=1`, `BILL_IMAGE_BACKEND=drive` và `DRIVE_BILL_FOLDER_ID` trỏ tới thư mục riêng tư `neko nail/quan-ly-cua-hang`. Deployment đã nhận đủ ba biến. [Kiểm tra thư mục Drive](drive-access-check.md)
+- HTTPS trả `503 UNAVAILABLE` từ Pages Functions cho 38/38 yêu cầu kiểm tra trên hai URL. Bao gồm giao diện, toàn bộ tài nguyên tĩnh, API tài khoản, API lịch, ảnh bill và yêu cầu ghi chưa xác thực. Đã đối chiếu `X-Request-ID`, `Cache-Control: private, no-store` và `X-Robots-Tag: noindex, nofollow` để xác nhận ứng dụng xử lý yêu cầu ở cả hai URL.
+- Pages Admin chưa có deployment Production và chưa có bản ghi DNS `admin.nekonail.vn`. Website `nekonail.vn` trả HTTPS 200 và Pages website vẫn dùng deployment `1425e67d-52d5-4c9d-98f7-3ad947222836`.
+
+## Điều kiện để nghiệm thu trực tiếp
+
+1. Chủ tài khoản hoàn tất khởi tạo Zero Trust trên Cloudflare. API tổ chức và ứng dụng Access hiện trả `403 access.api.error.not_enabled`. Cloudflare yêu cầu tên tổ chức, chọn gói và thông tin thanh toán khi khởi tạo. Sau khi bật, áp dụng chính sách Allow giới hạn tài khoản kiểm thử và bảo vệ cả URL nhánh lẫn URL theo deployment. Đặt `ACCESS_ISSUER` và `ACCESS_AUDIENCE` theo Access app thực tế. [Khởi tạo Zero Trust](https://developers.cloudflare.com/learning-paths/clientless-access/initial-setup/create-zero-trust-org/) · [Bảo vệ Pages Preview](https://developers.cloudflare.com/pages/configuration/preview-deployments/#customize-preview-deployments-access)
+2. Dùng danh tính kiểm thử được phép vào Access. Xác minh ánh xạ vào Admin hoạt động của D1 Preview. Luồng tự liên kết lời mời hiện yêu cầu claim `email_verified=true`; nếu Access không cấp claim, lấy định danh ổn định từ phiên đã xác minh trước khi cấp liên kết. Thử Admin truy cập và lưu một bản ghi giả qua ứng dụng, cùng ca danh tính hợp lệ nhưng thiếu quyền Admin bị từ chối. Hiện chưa có phiên Access hoặc tài khoản thử đăng nhập được trên Preview.
+3. Tạo bộ OAuth Google Drive cho ứng dụng và cấp quyền tới thư mục đích. Lưu `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` và `DRIVE_REFRESH_TOKEN` dưới dạng Cloudflare Secrets riêng cho Preview. Kết nối Drive của Javis xác nhận được thư mục nhưng chưa cấp bộ OAuth cho Pages. Thử tải hai ảnh giả lên bill, đọc lại nội dung qua ứng dụng và xác minh ảnh vẫn riêng tư. Sau đó kiểm tra thiếu quyền và truy cập nhầm bill đều bị từ chối. [Phạm vi quyền Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+
+Chỉ gắn `admin.nekonail.vn` sau khi đạt nghiệm thu đăng nhập, phân quyền, đọc ghi D1 và xem lại ảnh Drive trên Cloudflare.

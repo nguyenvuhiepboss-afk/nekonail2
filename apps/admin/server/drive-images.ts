@@ -68,15 +68,25 @@ export function googleDriveImages(folderId: string, credentials: DriveCredential
     return accessToken;
   }
 
+  function currentToken(): Promise<string> {
+    if (!token) {
+      token = exchange().catch((error) => {
+        token = undefined;
+        throw error;
+      });
+    }
+    return token;
+  }
+
   async function request(url: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
-    const current = token ??= exchange();
+    const current = currentToken();
     headers.set('Authorization', 'Bearer ' + await current);
     let response = await call(url, { ...init, headers });
     if (response.status === 401) {
       await response.body?.cancel().catch(() => {});
       if (token === current) token = undefined;
-      headers.set('Authorization', 'Bearer ' + await (token ??= exchange()));
+      headers.set('Authorization', 'Bearer ' + await currentToken());
       response = await call(url, { ...init, headers });
     }
     return response;
