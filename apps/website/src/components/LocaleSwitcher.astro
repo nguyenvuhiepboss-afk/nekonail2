@@ -1,0 +1,18 @@
+---
+import { getLocaleSwitchHref } from '../data/routes';
+import type { Locale } from '../data/types';
+import { uiCopy } from '../lib/ui-copy';
+
+interface Props { locale: Locale; pathname: string }
+const { locale, pathname } = Astro.props;
+const names = { vi: 'Tiếng Việt', en: 'English', ko: '한국어', ja: '日本語' };
+const locales: Locale[] = ['vi', 'en', 'ko', 'ja'];
+---
+<nav class="locale-switcher" aria-label={uiCopy.language[locale]}>
+  {locales.map(language => (
+    <a href={getLocaleSwitchHref(pathname, language)} lang={language} hreflang={language}
+      aria-label={`${language.toUpperCase()} · ${names[language]}`} aria-current={language === locale ? 'page' : undefined}>
+      {language.toUpperCase()}
+    </a>
+  ))}
+</nav>

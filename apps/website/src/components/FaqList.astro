@@ -1,0 +1,18 @@
+---
+import type { FaqItem } from '../data/types';
+import SocialLinks from './SocialLinks.astro';
+
+interface Props { items: readonly FaqItem[] }
+const { items } = Astro.props;
+---
+<div class="faq-grid">
+  {items.map(item => (
+    <details>
+      <summary>{item.question.vi}</summary>
+      <div class="faq-answer">
+        <p>{item.answer.vi}</p>
+        {item.showBookingChips && <SocialLinks variant="chips" />}
+      </div>
+    </details>
+  ))}
+</div>

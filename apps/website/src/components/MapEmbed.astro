@@ -1,0 +1,13 @@
+---
+import { STUDIO_INFO } from '../data/business';
+
+interface Props { compact?: boolean }
+const { compact = false } = Astro.props;
+---
+<figure class:list={['map-embed', { 'map-compact': compact }]}>
+  <iframe src={STUDIO_INFO.mapsEmbedSrc} width="600" height="450" allowfullscreen
+    loading="lazy" fetchpriority="low" referrerpolicy="strict-origin-when-cross-origin" title={STUDIO_INFO.mapsEmbedTitle.vi}></iframe>
+  <figcaption>
+    <a class="text-link" href={STUDIO_INFO.mapsUrl} target="_blank" rel="noopener noreferrer">Mở Google Maps <span aria-hidden="true">↗</span></a>
+  </figcaption>
+</figure>

@@ -1,0 +1,28 @@
+---
+interface Props { label: string; options: readonly { value: string; label: string }[] }
+const { label, options } = Astro.props;
+---
+<div class="filters" role="group" aria-label={label} data-filters hidden>
+  {options.map(({ value, label }) => (
+    <button class="btn btn-outline filter" type="button" data-filter={value} aria-pressed={value === 'all'}>{label}</button>
+  ))}
+</div>
+<script>
+  for (const bar of document.querySelectorAll<HTMLElement>('[data-filters]')) {
+    const section = bar.closest('[data-filter-group]');
+    if (!section) continue;
+
+    const filters = [...bar.querySelectorAll<HTMLButtonElement>('button[data-filter]')];
+    const items = section.querySelectorAll<HTMLElement>('[data-filter-item]');
+    bar.hidden = false;
+    bar.addEventListener('click', event => {
+      const selected = (event.target as Element).closest<HTMLButtonElement>('button[data-filter]');
+      if (!selected) return;
+
+      for (const filter of filters) filter.setAttribute('aria-pressed', String(filter === selected));
+      for (const item of items) {
+        item.hidden = selected.dataset.filter !== 'all' && item.dataset.filterItem !== selected.dataset.filter;
+      }
+    });
+  }
+</script>

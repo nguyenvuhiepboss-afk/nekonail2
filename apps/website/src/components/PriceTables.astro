@@ -1,0 +1,51 @@
+---
+import { Image } from 'astro:assets';
+import priceMenu from '../assets/images/price-menu-original.webp';
+import { PRICE_GROUPS } from '../data/prices';
+import type { Locale } from '../data/types';
+import { uiCopy } from '../lib/ui-copy';
+import FilterBar from './FilterBar.astro';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const menuAlt = uiCopy.menuAlt[locale];
+const zoomLabel = { vi: 'Chạm ảnh gốc để phóng to', en: 'Enlarge the original menu', ko: '가격표 원본 확대', ja: '元の料金表を拡大' }[locale];
+const options = [
+  { value: 'all', label: uiCopy.all[locale] },
+  ...PRICE_GROUPS.map(group => ({ value: group.cat, label: group.title[locale] })),
+];
+---
+<div class="price-layout">
+  <div data-filter-group>
+    <div class="section-head"><FilterBar label={uiCopy.price[locale]} options={options} /></div>
+    {PRICE_GROUPS.map(group => (
+      <section class="price-group" data-filter-item={group.cat}>
+        <table class="price-table">
+          <caption>{group.title[locale]}</caption>
+          <tbody>
+            {group.items.map(item => (
+              <tr>
+                <th scope="row">{item.name[locale]}</th>
+                <td>{item.price}<small>{item.unit[locale]}</small></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    ))}
+    <p class="price-source">{uiCopy.priceSourceNote[locale]}</p>
+  </div>
+  <aside class="price-side">
+    <figure class="panel price-photo">
+      <a href={priceMenu.src} data-dialog="price-lightbox" aria-label={zoomLabel}>
+        <Image src={priceMenu} width={520} alt={menuAlt} format="webp" />
+      </a>
+      <figcaption><a class="text-link" href={priceMenu.src} data-dialog="price-lightbox">{zoomLabel} <span aria-hidden="true">↗</span></a></figcaption>
+    </figure>
+    <slot />
+  </aside>
+</div>
+<dialog id="price-lightbox" class="price-lightbox" aria-label={menuAlt}>
+  <form method="dialog"><button class="dialog-close" type="submit" aria-label={uiCopy.close[locale]} autofocus>×</button></form>
+  <img src={priceMenu.src} width={priceMenu.width} height={priceMenu.height} alt={menuAlt} loading="lazy" />
+</dialog>

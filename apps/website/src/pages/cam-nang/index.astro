@@ -1,0 +1,28 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ArticleCard from '../../components/ArticleCard.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import FilterBar from '../../components/FilterBar.astro';
+import { getCopy } from '../../i18n';
+import { publishedArticles } from '../../lib/articles';
+
+const breadcrumbs = [{ label: 'Trang chủ', href: '/' }, { label: 'Cẩm nang' }];
+const categories = ['Mẫu nail', 'Chăm sóc móng', 'Học nail'];
+const options = [{ value: 'all', label: 'Tất cả' }, ...categories.map(category => ({ value: category, label: category }))];
+const articles = await publishedArticles();
+const page = getCopy('vi').pages.blog;
+---
+<BaseLayout title={page.title} description={page.description} breadcrumbs={breadcrumbs}>
+  <div class="wrap">
+    <Breadcrumbs locale="vi" items={breadcrumbs} />
+    <header class="page-head">
+      <h1>{page.h1}</h1>
+      <p>Chuyện về chất liệu, so sánh dịch vụ làm móng và gợi ý học nail cho người mới tại Neko Nail Chùa Bộc.</p>
+    </header>
+    {articles.length > 0 ? <div data-filter-group>
+      <FilterBar options={options} label="Lọc bài viết theo chủ đề" />
+      <div class="blog-grid three-columns">{articles.map(entry => <ArticleCard entry={entry} />)}</div>
+    </div> : <p>Cẩm nang sẽ được cập nhật khi có bài mới.</p>}
+    <div class="page-end"></div>
+  </div>
+</BaseLayout>

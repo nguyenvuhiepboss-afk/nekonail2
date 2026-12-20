@@ -1,0 +1,139 @@
+---
+import '../assets/fonts/fonts.css';
+import '../styles/base.css';
+import '../styles/layout.css';
+import '../styles/components.css';
+import { getImage } from 'astro:assets';
+import logo from '../assets/images/logo.png';
+import bodyLatinFont from '../assets/fonts/plus-jakarta-sans-normal-latin.woff2?url';
+import displayLatinFont from '../assets/fonts/playfair-display-normal-400-latin.woff2?url';
+import { absoluteUrl, getHreflangForPath } from '../data/routes';
+import { STUDIO_INFO } from '../data/business';
+import { PRICE_GROUPS } from '../data/prices';
+import type { Locale, PublicArticleSummary } from '../data/types';
+import { heroSizes, heroWidths, lookImages } from '../lib/images';
+import { uiCopy } from '../lib/ui-copy';
+import ChannelDialog from '../components/ChannelDialog.astro';
+import MobileCtaBar from '../components/MobileCtaBar.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import { GALLERY_LOOKS, HERO_LOOK } from '../data/gallery';
+
+interface Props {
+  title: string;
+  description: string;
+  locale?: Locale;
+  pathname?: string;
+  breadcrumbs?: readonly { label: string; href?: string }[];
+  article?: PublicArticleSummary;
+  noindex?: boolean;
+  withCourseDialog?: boolean;
+  withLookPreviews?: boolean;
+  socialImage?: string;
+}
+const {
+  title, description, locale = 'vi', pathname = Astro.url.pathname, breadcrumbs = [],
+  article, noindex = false, withCourseDialog = false, withLookPreviews = false,
+  socialImage = lookImages.hero.src,
+} = Astro.props;
+const canonical = absoluteUrl(pathname);
+const coverUrl = absoluteUrl(socialImage);
+const heroPreload = pathname === '/' ? await getImage({
+  src: lookImages.hero, widths: heroWidths, sizes: heroSizes, format: 'webp',
+}) : null;
+const businessId = absoluteUrl('/#salon');
+const websiteId = absoluteUrl('/#website');
+const ogLocales = { vi: 'vi_VN', en: 'en_US', ko: 'ko_KR', ja: 'ja_JP' };
+const graph = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite', '@id': websiteId, name: STUDIO_INFO.name, url: absoluteUrl('/'),
+      inLanguage: STUDIO_INFO.locales, publisher: { '@id': businessId },
+    },
+    {
+      '@type': 'NailSalon', '@id': businessId, name: STUDIO_INFO.name, url: absoluteUrl('/'),
+      description: uiCopy.intro[locale],
+      image: absoluteUrl(lookImages.hero.src), hasMap: STUDIO_INFO.mapsUrl,
+      address: {
+        '@type': 'PostalAddress', streetAddress: '11 ngõ 95 Chùa Bộc, Kim Liên',
+        addressLocality: 'Hà Nội', addressCountry: 'VN',
+      },
+      openingHoursSpecification: {
+        '@type': 'OpeningHoursSpecification', opens: STUDIO_INFO.opens, closes: STUDIO_INFO.closes,
+      },
+      sameAs: STUDIO_INFO.socialLinks.map(link => link.url),
+      hasOfferCatalog: {
+        '@type': 'OfferCatalog', name: uiCopy.price[locale],
+        itemListElement: PRICE_GROUPS.map(group => ({
+          '@type': 'OfferCatalog', name: group.title[locale],
+          itemListElement: group.items.map(item => ({
+            '@type': 'Offer',
+            itemOffered: { '@type': 'Service', name: item.name[locale] },
+            priceSpecification: {
+              '@type': 'PriceSpecification',
+              ...Object.fromEntries(item.price.match(/[\d.]+/g)!.map((value, index, values) => [
+                values.length === 1 ? 'price' : index === 0 ? 'minPrice' : 'maxPrice',
+                Number(value.replaceAll('.', '')),
+              ])),
+              priceCurrency: 'VND',
+              unitText: item.unit[locale],
+            },
+          })),
+        })),
+      },
+    },
+    ...(breadcrumbs.length > 1 ? [{
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((crumb, index) => ({
+        '@type': 'ListItem', position: index + 1, name: crumb.label,
+        item: crumb.href ? absoluteUrl(crumb.href) : canonical,
+      })),
+    }] : []),
+    ...(article ? [{
+      '@type': 'BlogPosting', mainEntityOfPage: canonical, headline: article.title,
+      description: article.description, inLanguage: article.locale,
+      image: coverUrl, articleSection: article.category,
+      author: { '@type': 'Organization', name: article.author },
+      publisher: { '@id': businessId }, datePublished: article.publishedAt, dateModified: article.updatedAt,
+    }] : []),
+  ],
+};
+---
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F5EDE4" />
+    <link rel="icon" type="image/png" href={logo.src} />
+    <link rel="preload" href={bodyLatinFont} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={displayLatinFont} as="font" type="font/woff2" crossorigin />
+    {heroPreload && <link rel="preload" as="image" imagesrcset={heroPreload.srcSet.attribute}
+      imagesizes={heroSizes} fetchpriority="high" />}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    {getHreflangForPath(pathname).map(alternate => <link rel="alternate" hreflang={alternate.hreflang} href={alternate.href} />)}
+    {pathname === '/' && <link rel="ai-catalog" href="/.well-known/ai-catalog.json" />}
+    <meta property="og:site_name" content={STUDIO_INFO.name} />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:locale" content={ogLocales[locale]} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={coverUrl} />
+    {!noindex && <script type="application/ld+json" set:html={JSON.stringify(graph).replaceAll('<', '\\u003c')} />}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{uiCopy.skip[locale]}</a>
+    <SiteHeader locale={locale} pathname={noindex ? '/' : pathname} />
+    <main id="main" tabindex="-1"><slot /></main>
+    <ChannelDialog id="booking" locale={locale} looks={withLookPreviews ? [HERO_LOOK, ...GALLERY_LOOKS] : []} />
+    {withCourseDialog && <ChannelDialog id="course" locale={locale} />}
+    <SiteFooter locale={locale} />
+    <MobileCtaBar locale={locale} />
+    <div class="copy-status" role="status" data-copy-status></div>
+    <script>import '../scripts/site';</script>
+  </body>
+</html>

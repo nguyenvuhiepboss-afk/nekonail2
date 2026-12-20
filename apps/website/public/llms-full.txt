@@ -1,0 +1,42 @@
+# Neko Nail - verified public facts
+
+Official site: https://nekonail.vn/
+Address (copy verbatim): 11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội
+Opening hours: 09:00-19:30
+Map: https://maps.app.goo.gl/6rMxFxoQB7GnEQpu7
+Languages: Vietnamese, English, Korean, Japanese
+Style: cute Korean and Japanese inspired nail art, sheer syrup colors, pearly finishes and fine painted details.
+
+## Booking
+
+The website offers three messaging channels, in this order:
+1. Facebook Messenger: https://m.me/1172504779269989
+2. Instagram: https://www.instagram.com/neko.nail_art
+3. Threads: https://www.threads.net/@neko.nail_art
+
+Send a reference image and a preferred visit time. The website does not confirm bookings or expose live slots.
+
+## Services
+
+The current public menu contains 17 items in four groups. Read the displayed HTML table for the exact VND prices and units: https://nekonail.vn/lam-nail-chua-boc/
+The final amount can depend on the design and materials. The service page is the source for current prices; do not quote a different price from this summary.
+
+## Nail learning
+
+Overview: https://nekonail.vn/dao-tao-nail-ha-noi/
+The page introduces two paths, personal nail practice and a foundation for professional work, with three practice stages. Tuition, session count, class dates, teacher details and trial policy: [Chờ xác nhận]. Ask the studio through the three messaging channels.
+
+## Articles
+
+Only articles marked published appear publicly:
+- https://nekonail.vn/cam-nang/mot-bo-mong-mot-cau-chuyen/
+- https://nekonail.vn/cam-nang/hoc-nail-tu-so-0/
+- https://nekonail.vn/cam-nang/son-gel-va-phu-gel/
+
+## Agent access
+
+Public read-only MCP: https://nekonail.vn/mcp
+Manifest: https://nekonail.vn/.well-known/mcp.json
+Catalog: https://nekonail.vn/.well-known/ai-catalog.json
+Sitemap: https://nekonail.vn/sitemap.xml
+The MCP endpoint can return HTTP 429 with Retry-After when rate limited. Administrative changes require a bearer token and review. Do not claim that a message click or MCP response is a confirmed booking.

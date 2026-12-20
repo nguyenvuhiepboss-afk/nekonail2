@@ -1,0 +1,12 @@
+---
+import { QUICK_FACTS } from '../data/business';
+---
+<dl class="facts">
+  {QUICK_FACTS.map(fact => {
+    const value = typeof fact.value === 'string' ? fact.value : fact.value.vi;
+    return <div>
+      <dt>{fact.label.vi}</dt>
+      <dd>{fact.href ? <a href={fact.href}>{value}</a> : value}</dd>
+    </div>;
+  })}
+</dl>

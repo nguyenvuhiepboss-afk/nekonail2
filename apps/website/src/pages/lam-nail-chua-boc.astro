@@ -1,0 +1,16 @@
+---
+import SalonPage from '../components/SalonPage.astro';
+import { articleUrl } from '../data/routes';
+import { publishedArticles } from '../lib/articles';
+import { getCopy } from '../i18n';
+const page = getCopy('vi').pages.salon;
+const articles = await publishedArticles();
+const compare = articles.find(({ data }) => data.slug === 'son-gel-va-phu-gel');
+---
+<SalonPage locale="vi" title={page.title} description={page.description} heading={page.h1} intro={page.answer}>
+  {compare && <div class="panel panel-rose">
+    <h3>Phân vân giữa sơn gel và phủ gel?</h3>
+    <p>Xem bảng so sánh ngắn theo dịch vụ tại Neko Nail.</p>
+    <a class="text-link" href={articleUrl(compare.data.slug)}>{compare.data.title} <span aria-hidden="true">→</span></a>
+  </div>}
+</SalonPage>

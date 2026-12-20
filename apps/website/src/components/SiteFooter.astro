@@ -1,0 +1,27 @@
+---
+import { STUDIO_INFO } from '../data/business';
+import { ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
+import type { Locale } from '../data/types';
+import { uiCopy } from '../lib/ui-copy';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const links = [
+  [ROUTES.home, uiCopy.navHome[locale]],
+  [SALON_LOCALE_ROUTES[locale], uiCopy.price[locale]],
+  [ROUTES.courses, uiCopy.learn[locale]],
+  [ROUTES.blog, uiCopy.blog[locale]],
+  [ROUTES.contact, uiCopy.visit[locale]],
+  ['/llms.txt', 'llms.txt'],
+  ['/llms-full.txt', 'llms-full.txt'],
+];
+---
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>© Neko Nail</span>
+    <nav aria-label={{vi: 'Liên kết cuối trang', en: 'Footer links', ko: '하단 링크', ja: 'フッターリンク'}[locale]}>
+      {links.map(([href, label]) => <a href={href}>{label}</a>)}
+      <a href={STUDIO_INFO.mapsUrl} target="_blank" rel="noopener noreferrer" lang="vi" translate="no">11 ngõ 95 Chùa Bộc ↗</a>
+    </nav>
+  </div>
+</footer>

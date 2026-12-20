@@ -1,0 +1,26 @@
+---
+import { BOOKING_CHANNELS, SOCIAL_LINKS } from '../data/business';
+import type { Locale } from '../data/types';
+import { socialIcons } from '../lib/images';
+import { uiCopy } from '../lib/ui-copy';
+
+interface Props { variant: 'icons' | 'profiles' | 'cards' | 'chips'; locale?: Locale }
+const { variant, locale = 'vi' } = Astro.props;
+const profiles = variant === 'icons' || variant === 'profiles';
+const links = profiles ? SOCIAL_LINKS : BOOKING_CHANNELS;
+---
+<ul class:list={['social-links', `social-${variant}`]} aria-label={profiles ? 'Mạng xã hội Neko Nail' : uiCopy.choosePlatform[locale]}>
+  {links.map(link => (
+    <li>
+      <a href={link.url} target="_blank" rel="noopener noreferrer" aria-label={variant === 'icons' ? link.label : undefined}>
+        <img src={socialIcons[link.iconAssetKey].src} width={variant === 'chips' ? 16 : 26} height={variant === 'chips' ? 16 : 26} alt="" />
+        {variant !== 'icons' && <span>
+          <strong>{link.label}</strong>
+          {variant === 'profiles' && 'handle' in link && <small>{link.handle}</small>}
+          {variant === 'cards' && 'subtitle' in link && <small>{link.subtitle[locale]}</small>}
+        </span>}
+        {(variant === 'chips' || variant === 'profiles') && <span aria-hidden="true">↗</span>}
+      </a>
+    </li>
+  ))}
+</ul>

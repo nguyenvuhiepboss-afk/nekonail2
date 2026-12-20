@@ -1,0 +1,46 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { STUDIO_INFO } from '../data/business';
+import { ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
+import type { Locale } from '../data/types';
+import { uiCopy } from '../lib/ui-copy';
+import Breadcrumbs from './Breadcrumbs.astro';
+import PriceTables from './PriceTables.astro';
+
+interface Props { locale: Locale; title: string; description: string; heading?: string; intro?: string }
+const { locale, title, description, heading = uiCopy.pricePageTitle[locale], intro = uiCopy.priceAnswer[locale] } = Astro.props;
+const breadcrumbs = [
+  { label: uiCopy.navHome[locale], href: ROUTES.home },
+  { label: uiCopy.price[locale] },
+];
+const steps = [
+  [uiCopy.step1T[locale], uiCopy.step1D[locale]],
+  [uiCopy.step2T[locale], uiCopy.step2D[locale]],
+  [uiCopy.step3T[locale], uiCopy.step3D[locale]],
+];
+---
+<BaseLayout locale={locale} title={title} description={description} pathname={SALON_LOCALE_ROUTES[locale]} breadcrumbs={breadcrumbs}>
+  <div class="wrap">
+    <Breadcrumbs locale={locale} items={breadcrumbs} />
+    <header class="page-head">
+      <p class="eyebrow">{uiCopy.eyebrow[locale]}</p>
+      <h1>{heading}</h1>
+      <p>{intro}</p>
+      {locale !== 'vi' && <p>
+        {uiCopy.hours[locale]} · {STUDIO_INFO.hoursDisplay} ·
+        <a class="text-link" href={STUDIO_INFO.mapsUrl} target="_blank" rel="noopener noreferrer" lang="vi" translate="no">{STUDIO_INFO.address} ↗</a>
+      </p>}
+      <div class="actions">
+        <a class="btn btn-primary" href="#booking" data-dialog="booking-dialog">{uiCopy.sendDesignBook[locale]} <span aria-hidden="true">↗</span></a>
+        <a class="text-link" href="/#mau-nail">{uiCopy.browseLooks[locale]} <span aria-hidden="true">→</span></a>
+      </div>
+    </header>
+    <PriceTables locale={locale}><slot /></PriceTables>
+    <section class="main-section" aria-labelledby="booking-steps">
+      <h2 id="booking-steps" class="section-title section-head">{uiCopy.howBookTitle[locale]}</h2>
+      <ol class="three-columns step-list">
+        {steps.map(([step, details]) => <li class="panel"><h3>{step}</h3><p>{details}</p></li>)}
+      </ol>
+    </section>
+  </div>
+</BaseLayout>

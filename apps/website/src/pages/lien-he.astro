@@ -1,0 +1,43 @@
+---
+import { Image } from 'astro:assets';
+import studio from '../assets/images/studio-placeholder.webp';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { STUDIO_INFO } from '../data/business';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import CopyAddress from '../components/CopyAddress.astro';
+import MapEmbed from '../components/MapEmbed.astro';
+import SocialLinks from '../components/SocialLinks.astro';
+import { getCopy } from '../i18n';
+const page = getCopy('vi').pages.contact;
+const breadcrumbs = [{ label: 'Trang chủ', href: '/' }, { label: 'Đến tiệm' }];
+---
+<BaseLayout title={page.title} description={page.description} breadcrumbs={breadcrumbs}>
+  <div class="wrap">
+    <Breadcrumbs items={breadcrumbs} locale="vi" />
+    <header class="page-head">
+      <p class="eyebrow">Địa chỉ &amp; kết nối</p>
+      <h1>Ghé Neko ở Chùa Bộc.</h1>
+      <p>Neko Nail mở cửa {STUDIO_INFO.hoursDisplay}. Bạn có thể dán địa chỉ vào Google Maps, Grab hoặc đưa cho tài xế.</p>
+    </header>
+    <div class="two-columns">
+      <section class="panel contact-address" aria-labelledby="address-title">
+        <h2 id="address-title" class="eyebrow">Địa chỉ tiệm</h2>
+        <address lang="vi" translate="no">{STUDIO_INFO.address}</address>
+        <p>Giờ mở cửa · {STUDIO_INFO.hoursDisplay}</p>
+        <div class="actions">
+          <CopyAddress />
+          <a class="btn btn-primary" href={STUDIO_INFO.mapsUrl} target="_blank" rel="noopener noreferrer">Mở Google Maps <span aria-hidden="true">↗</span></a>
+        </div>
+        <figure>
+          <Image src={studio} alt="Hình minh họa mặt tiền Neko Nail" width={620} format="webp" />
+          <figcaption>Hình minh họa mặt tiền Neko Nail</figcaption>
+        </figure>
+      </section>
+      <MapEmbed />
+    </div>
+    <section class="main-section" aria-labelledby="profiles-title">
+      <h2 id="profiles-title" class="section-title section-head">Các kênh mạng xã hội</h2>
+      <SocialLinks variant="profiles" />
+    </section>
+  </div>
+</BaseLayout>

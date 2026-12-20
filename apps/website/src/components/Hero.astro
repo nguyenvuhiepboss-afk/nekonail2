@@ -1,0 +1,36 @@
+---
+import { Image } from 'astro:assets';
+import { STUDIO_INFO } from '../data/business';
+import { HERO_LOOK } from '../data/gallery';
+import { ROUTES } from '../data/routes';
+import { heroSizes, heroWidths, lookImages } from '../lib/images';
+import { uiCopy } from '../lib/ui-copy';
+import CopyAddress from './CopyAddress.astro';
+import SocialLinks from './SocialLinks.astro';
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <p class="eyebrow">{uiCopy.eyebrow.vi}</p>
+    <h1 id="hero-title">Neko <em>Nail</em></h1>
+    <p class="hero-tagline">{STUDIO_INFO.tagline.vi}</p>
+    <p class="intro">{uiCopy.intro.vi}</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="#booking" data-dialog="booking-dialog">Đặt lịch làm móng <span aria-hidden="true">↗</span></a>
+      <a class="text-link" href={ROUTES.courses}>Xem lộ trình học nail <span aria-hidden="true">→</span></a>
+    </div>
+    <SocialLinks variant="icons" />
+    <div class="hero-info">
+      <p>Giờ mở cửa · <time datetime={STUDIO_INFO.opens}>{STUDIO_INFO.opens}</time>–<time datetime={STUDIO_INFO.closes}>{STUDIO_INFO.closes}</time></p>
+      <a class="text-link" href={STUDIO_INFO.mapsUrl} target="_blank" rel="noopener noreferrer" translate="no">{STUDIO_INFO.address} <span aria-hidden="true">↗</span></a>
+      <CopyAddress compact />
+    </div>
+  </div>
+  <figure class="hero-visual">
+    <a href={`#choose-${HERO_LOOK.id}`} data-dialog="booking-dialog" aria-label={`Đặt lịch với mẫu ${HERO_LOOK.title.vi}`}>
+      <Image src={lookImages.hero} alt={HERO_LOOK.alt.vi} class="hero-photo" widths={heroWidths}
+        sizes={heroSizes}
+        loading="eager" fetchpriority="high" format="webp" />
+    </a>
+    <figcaption><strong>Mẫu nổi bật</strong><span>{HERO_LOOK.title.vi}</span></figcaption>
+  </figure>
+</section>
