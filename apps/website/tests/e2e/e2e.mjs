@@ -74,7 +74,7 @@ const HERO_HEADINGS = {
   '/ja/hanoi-nail-salon/': 'ハノイで自分らしいネイルを',
 };
 
-const ALL_ROUTES = [
+const BRAND_ROUTES = [
   '/',
   '/lam-nail-chua-boc/',
   ...Object.values(COURSE_ROUTES),
@@ -87,6 +87,12 @@ const ALL_ROUTES = [
   '/ko/hanoi-nail-salon/',
   '/ja/hanoi-nail-salon/',
 ];
+
+const LEGAL_PAGES = [
+  { route: '/terms-of-service/', title: 'Điều khoản dịch vụ', sections: 8 },
+  { route: '/privacy-policy/', title: 'Chính sách bảo mật', sections: 9 },
+];
+const ALL_ROUTES = [...BRAND_ROUTES, ...LEGAL_PAGES.map(({ route }) => route)];
 
 const EXPECTED_CHANNELS = [
   FACEBOOK_URL,
@@ -307,7 +313,7 @@ async function main() {
           });
         });
 
-        for (const route of ALL_ROUTES) {
+        for (const route of BRAND_ROUTES) {
           for (const width of HERO_HEADINGS[route] ? VIEWPORTS : [320, 1440]) {
             await page.setViewportSize({ width, height: 900 });
             const response = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
@@ -375,7 +381,7 @@ async function main() {
           }
         }
         assert.equal(issues.length, 0, issues.join('\n'));
-        return `${ALL_ROUTES.length} routes at 320px and 1440px, all four locales`;
+        return `${BRAND_ROUTES.length} routes at 320px and 1440px, all four locales`;
       } finally {
         await context.close();
       }
@@ -604,15 +610,113 @@ async function main() {
     });
 
     // 3. HTTP 404 (including removed legacy policy paths)
-    await runCheck('3. HTTP 404 & Noindex', 'Non-existent paths and removed legacy policy URLs return real HTTP 404 with noindex (no broken 308 redirect)', async () => {
-      for (const badPath of ['/khong-ton-tai/', '/en/missing-page-404', '/privacy-policy.html', '/terms-of-service.html']) {
+    await runCheck('3. HTTP 404 & Noindex', 'Non-existent paths return HTTP 404 with noindex', async () => {
+      for (const badPath of ['/khong-ton-tai/', '/en/missing-page-404']) {
         const res = await fetch(`${baseUrl}${badPath}`, { redirect: 'manual' });
         assert.equal(res.status, 404, `Expected 404 for ${badPath}, got ${res.status}`);
         const html = await res.text();
         assert.match(html, /name="robots"\s+content="noindex"/, `404 page missing noindex for ${badPath}`);
       }
 
-      return 'HTTP 404 with noindex verified on missing routes and legacy /privacy-policy.html, /terms-of-service.html';
+      return 'HTTP 404 with noindex verified on both missing routes';
+    });
+
+    await runCheck('Legal pages', 'Vietnamese content, footer navigation, contrast and legacy redirects', async () => {
+      const context = await browser.newContext({ reducedMotion: 'reduce' });
+      try {
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', message => {
+          if (message.type() === 'error') errors.push(message.text());
+        });
+        page.on('pageerror', error => errors.push(error.message));
+        await page.exposeFunction('recordPolicyViolation', violation => errors.push(violation));
+        await page.addInitScript(() => {
+          document.addEventListener('securitypolicyviolation', event => {
+            window.recordPolicyViolation(`${event.effectiveDirective}: ${event.blockedURI}`);
+          });
+        });
+        const axeSource = fs.readFileSync(AXE_PATH, 'utf8');
+        let minBorderContrast = Infinity;
+
+        for (const { route, title, sections } of LEGAL_PAGES) {
+          const target = await page.request.get(`${baseUrl}${route}`, { maxRedirects: 0 });
+          assert.equal(target.status(), 200, route);
+          const legacy = await page.request.get(`${baseUrl}${route.slice(0, -1)}.html`, { maxRedirects: 0 });
+          assert.equal(legacy.status(), 301, route);
+          assert.equal(new URL(legacy.headers().location, baseUrl).pathname, route);
+          const shortUrl = await page.request.get(`${baseUrl}${route.slice(0, -1)}`);
+          assert.equal(shortUrl.status(), 200, route);
+          assert.equal(shortUrl.url(), `${baseUrl}${route}`);
+
+          for (const width of [320, 390, 1440]) {
+            const where = `${route} @${width}px`;
+            await page.setViewportSize({ width, height: 900 });
+            await page.goto(`${baseUrl}/`);
+            await page.locator('.site-footer').getByRole('link', { name: title, exact: true }).click();
+            await page.waitForURL(`${baseUrl}${route}`, { waitUntil: 'load' });
+            await page.evaluate(() => document.fonts.ready);
+
+            const main = page.getByRole('main');
+            const other = LEGAL_PAGES.find(entry => entry.route !== route);
+            assert.ok(await main.getByRole('heading', { level: 1, name: title, exact: true }).isVisible(), where);
+            assert.equal(await main.getByRole('heading', { level: 2 }).count(), sections, where);
+            assert.equal(await main.getByRole('listitem').count(), 3, where);
+            assert.equal(await main.getByText('Cập nhật lần cuối: 18/11/2026', { exact: true }).count(), 1, where);
+            assert.ok(await main.locator('.notice').isVisible(), where);
+            assert.equal(await main.getByRole('link', { name: 'Messenger' }).getAttribute('href'),
+              'https://m.me/1172504779269989', where);
+            assert.equal(await main.getByRole('link', { name: other.title }).getAttribute('href'), other.route, where);
+            assert.equal(await page.title(), `${title} | Neko Nail Studio`, where);
+            assert.equal(await page.locator('meta[name="description"]').getAttribute('content'),
+              `${title} của Neko Nail Studio.`, where);
+            assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${SITE_ORIGIN}${route}`, where);
+            assert.equal(await page.locator('html').getAttribute('lang'), 'vi', where);
+            assert.equal(await page.locator('link[hreflang]').count(), 0, where);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), where);
+
+            await page.evaluate(axeSource);
+            const contrast = await page.evaluate(() => window.axe.run({ runOnly: ['color-contrast'] }));
+            assert.deepEqual(contrast.violations.map(rule => rule.nodes.map(node => node.target)), [], where);
+
+            const backLink = main.getByRole('link', { name: 'Về trang chính' });
+            const borderContrast = await backLink.evaluate(link => {
+              function luminance(rgb) {
+                const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+                  const value = Number(channel) / 255;
+                  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                });
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+              }
+              const button = getComputedStyle(link);
+              const border = luminance(button.borderTopColor);
+              return Math.min(...[button.backgroundColor, getComputedStyle(document.body).backgroundColor]
+                .map(color => {
+                  const surface = luminance(color);
+                  return (Math.max(border, surface) + 0.05) / (Math.min(border, surface) + 0.05);
+                }));
+            });
+            assert.ok(borderContrast >= 3, `${where} border contrast ${borderContrast.toFixed(2)}:1`);
+            minBorderContrast = Math.min(minBorderContrast, borderContrast);
+
+            await backLink.click();
+            await page.waitForURL(`${baseUrl}/`);
+          }
+        }
+
+        for (const home of Object.values(SALON_ROUTES)) {
+          await page.goto(`${baseUrl}${home}`);
+          for (const { route, title } of LEGAL_PAGES) {
+            const link = page.locator('.site-footer').getByRole('link', { name: title, exact: true });
+            assert.equal(await link.getAttribute('lang'), 'vi', home);
+            assert.equal(await link.getAttribute('href'), route, home);
+          }
+        }
+        assert.deepEqual(errors, []);
+        return `6 viewport/route checks, canonical HTTP 200 and one-hop legacy redirects, minimum back-link border contrast ${minBorderContrast.toFixed(2)}:1, no overflow or console/CSP errors`;
+      } finally {
+        await context.close();
+      }
     });
 
     // 4. Accessibility with axe-core
@@ -803,6 +907,7 @@ async function main() {
         'https://nekonail.vn/en/hanoi-nail-salon/',
         'https://nekonail.vn/ko/hanoi-nail-salon/',
         'https://nekonail.vn/ja/hanoi-nail-salon/',
+        ...LEGAL_PAGES.map(({ route }) => `${SITE_ORIGIN}${route}`),
       ]) {
         assert.ok(locs.includes(expectedPath), `sitemap.xml missing ${expectedPath}`);
       }

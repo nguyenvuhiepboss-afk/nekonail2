@@ -6,7 +6,10 @@ const XML_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => XML_ENTITIES[char]);
 
 export const GET: APIRoute = async () => {
-  const routes = [ROUTES.home, ROUTES.contact, ROUTES.blog, ...Object.values(COURSE_LOCALE_ROUTES), ...Object.values(SALON_LOCALE_ROUTES)];
+  const routes = [
+    ROUTES.home, ROUTES.contact, ROUTES.blog, ROUTES.termsOfService, ROUTES.privacyPolicy,
+    ...Object.values(COURSE_LOCALE_ROUTES), ...Object.values(SALON_LOCALE_ROUTES),
+  ];
   const articles = await publishedArticles();
   const pages = [
     ...routes.map(path => ({ path, updated: undefined })),
