@@ -1,0 +1,24 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import { ROUTES } from '../data/routes';
+
+interface Props {
+  heading: string;
+  description: string;
+  related: { href: string; label: string };
+}
+
+const { heading, description, related } = Astro.props;
+---
+<BaseLayout title={`${heading} | Neko Nail Studio`} description={description}>
+  <div class="wrap legal-page">
+    <a class="btn btn-outline" href={ROUTES.home}><span aria-hidden="true">←</span> Về trang chính</a>
+    <article class="legal-card" aria-labelledby="legal-title">
+      <h1 id="legal-title">{heading}</h1>
+      <div class="prose legal-prose">
+        <slot />
+      </div>
+      <footer>© 2026 Neko Nail Studio · <a href={related.href}>{related.label}</a></footer>
+    </article>
+  </div>
+</BaseLayout>

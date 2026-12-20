@@ -11,8 +11,8 @@ export const ROUTES = {
   salonEn: '/en/hanoi-nail-salon/',
   salonKo: '/ko/hanoi-nail-salon/',
   salonJa: '/ja/hanoi-nail-salon/',
-  privacyPolicy: '/privacy-policy',
-  termsOfService: '/terms-of-service',
+  privacyPolicy: '/privacy-policy/',
+  termsOfService: '/terms-of-service/',
 } as const;
 
 export const SALON_LOCALE_ROUTES: Record<Locale, string> = {

@@ -124,6 +124,37 @@ dialog .social-links, .channel-fallback .social-links { margin-top: 1rem; }
 .prose table { width: 100%; border-collapse: collapse; margin-block: 1rem; font-size: var(--small); }
 .prose th, .prose td { padding: .4em; border: 1px solid var(--rule); text-align: left; overflow-wrap: anywhere; }
 .prose th { background: var(--rose-paper); }
+
+.legal-page {
+  max-width: 48rem;
+  padding-block: clamp(1rem, 3vw, 2rem) var(--section);
+}
+.legal-card {
+  margin-block-start: 1rem;
+  padding: clamp(1rem, 5vw, 3.25rem);
+  border-radius: 1.25rem;
+  background: var(--porcelain);
+}
+.legal-prose { margin-block-start: .65rem; color: var(--muted); line-height: 1.75; }
+.legal-prose .updated { font-size: var(--small); }
+.legal-prose .notice {
+  margin-block-start: 1.5rem;
+  padding: .85rem 1rem;
+  border-radius: .75rem;
+  background: var(--rose-paper);
+  color: var(--ink);
+}
+.legal-prose h2 { margin: 1.5em 0 .35em; color: var(--accent); font-size: var(--subheading-size); }
+.legal-prose ul { padding-inline-start: 1.35em; }
+.legal-prose li + li { margin-block-start: .4em; }
+.legal-card footer {
+  padding-block-start: 1rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: var(--small);
+}
+.legal-card footer a { display: inline-flex; align-items: center; min-height: var(--touch); }
+
 @media (min-width: 32rem) {
   .social-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
