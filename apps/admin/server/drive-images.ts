@@ -17,35 +17,91 @@ interface DriveFile {
   appProperties?: Record<string, string>;
 }
 
+type DriveStep = 'token_exchange' | 'reserve' | 'head' | 'put' | 'get';
+type DriveErrorType =
+  | 'timeout'
+  | 'type_error'
+  | 'network'
+  | 'http_429'
+  | 'http_4xx'
+  | 'http_5xx'
+  | 'http_redirect'
+  | 'invalid_json'
+  | 'missing_token'
+  | 'missing_id'
+  | 'invalid_metadata'
+  | 'invalid_stream';
+
 const api = 'https://www.googleapis.com/drive/v3/files';
 const fields = 'id,parents,trashed,sha256Checksum,mimeType,size,appProperties';
 const fileOptions = 'supportsAllDrives=true';
+const formContentType = 'application/x-www-form-urlencoded;charset=UTF-8';
+const defaultSend: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
+function classifyFetchError(error: unknown): DriveErrorType {
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+    return 'timeout';
+  }
+  if (error instanceof TypeError) return 'type_error';
+  return 'network';
+}
+
+function classifyHttpStatus(status: number): DriveErrorType {
+  if (status === 429) return 'http_429';
+  if (status >= 500) return 'http_5xx';
+  if (status >= 300 && status < 400) return 'http_redirect';
+  return 'http_4xx';
+}
+
+function logDriveError(step: DriveStep, errorType: DriveErrorType, requestId?: string, httpStatus?: number) {
+  const entry: {
+    event: 'drive_request_failed';
+    step: DriveStep;
+    errorType: DriveErrorType;
+    requestId?: string;
+    httpStatus?: number;
+  } = { event: 'drive_request_failed', step, errorType };
+  if (requestId && idPattern.test(requestId)) entry.requestId = requestId;
+  if (typeof httpStatus === 'number' && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599) {
+    entry.httpStatus = httpStatus;
+  }
+  console.error(JSON.stringify(entry));
+}
 
 function denied(): never {
   throw new ApiProblem(502, 'DRIVE_DENIED', 'Không thể xác minh quyền hoặc nội dung trong kho ảnh.');
 }
 
-export function googleDriveImages(folderId: string, credentials: DriveCredentials, send = fetch): BillImageStore {
+export function googleDriveImages(
+  folderId: string,
+  credentials: DriveCredentials,
+  send: typeof fetch = defaultSend,
+): BillImageStore {
   let token: Promise<string> | undefined;
 
-  async function call(url: string, init: RequestInit = {}) {
+  async function call(step: DriveStep, url: string, init: RequestInit = {}, requestId?: string) {
     let response: Response;
     try {
+      // Keep redirect: 'error' so Authorization headers are never forwarded on 3xx.
+      // Note: Cloudflare Workers requires compatibility_flags: ["fetch_redirect_error"] when compatibility_date < 2026-12-22.
       response = await send(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) });
-    } catch {
+    } catch (error) {
+      logDriveError(step, classifyFetchError(error), requestId);
       throw unavailable();
     }
     if (response.status === 429 || response.status >= 500) {
       await response.body?.cancel().catch(() => {});
+      logDriveError(step, classifyHttpStatus(response.status), requestId, response.status);
       throw unavailable();
     }
     return response;
   }
 
-  async function readJson<T>(response: Response): Promise<T> {
+  async function readJson<T>(step: DriveStep, response: Response, requestId?: string): Promise<T> {
     try {
       return await response.json() as T;
     } catch {
+      logDriveError(step, 'invalid_json', requestId, response.status);
       throw unavailable();
     }
   }
@@ -54,23 +110,27 @@ export function googleDriveImages(folderId: string, credentials: DriveCredential
     return new ApiProblem(503, 'UNAVAILABLE', 'Kho ảnh tạm thời không khả dụng. Vui lòng thử lại.');
   }
 
-  async function exchange() {
-    const response = await call('https://oauth2.googleapis.com/token', {
+  async function exchange(requestId?: string) {
+    const response = await call('token_exchange', 'https://oauth2.googleapis.com/token', {
       method: 'POST',
+      headers: { 'Content-Type': formContentType },
       body: new URLSearchParams({
         grant_type: 'refresh_token', client_id: credentials.clientId, client_secret: credentials.clientSecret,
         refresh_token: credentials.refreshToken,
       }),
-    });
-    if (!response.ok) await reject(response);
-    const { access_token: accessToken } = await readJson<{ access_token?: string }>(response);
-    if (!accessToken) denied();
+    }, requestId);
+    if (!response.ok) await reject('token_exchange', response, requestId);
+    const { access_token: accessToken } = await readJson<{ access_token?: string }>('token_exchange', response, requestId);
+    if (!accessToken) {
+      logDriveError('token_exchange', 'missing_token', requestId, response.status);
+      denied();
+    }
     return accessToken;
   }
 
-  function currentToken(): Promise<string> {
+  function currentToken(requestId?: string): Promise<string> {
     if (!token) {
-      token = exchange().catch((error) => {
+      token = exchange(requestId).catch((error) => {
         token = undefined;
         throw error;
       });
@@ -78,31 +138,35 @@ export function googleDriveImages(folderId: string, credentials: DriveCredential
     return token;
   }
 
-  async function request(url: string, init: RequestInit = {}) {
+  async function request(step: DriveStep, url: string, init: RequestInit = {}, requestId?: string) {
     const headers = new Headers(init.headers);
-    const current = currentToken();
+    const current = currentToken(requestId);
     headers.set('Authorization', 'Bearer ' + await current);
-    let response = await call(url, { ...init, headers });
+    let response = await call(step, url, { ...init, headers }, requestId);
     if (response.status === 401) {
       await response.body?.cancel().catch(() => {});
       if (token === current) token = undefined;
-      headers.set('Authorization', 'Bearer ' + await currentToken());
-      response = await call(url, { ...init, headers });
+      headers.set('Authorization', 'Bearer ' + await currentToken(requestId));
+      response = await call(step, url, { ...init, headers }, requestId);
     }
     return response;
   }
 
-  async function reject(response: Response): Promise<never> {
+  async function reject(step: DriveStep, response: Response, requestId?: string): Promise<never> {
     await response.body?.cancel().catch(() => {});
+    logDriveError(step, classifyHttpStatus(response.status), requestId, response.status);
     return denied();
   }
 
-  function verified(file: DriveFile, id: string): StoredImage {
+  function verified(step: DriveStep, file: DriveFile, id: string, requestId?: string, httpStatus?: number): StoredImage {
     const { appProperties, sha256Checksum, mimeType } = file;
     const size = Number(file.size);
     if (file.id !== id || file.trashed !== false || file.parents?.length !== 1 || file.parents[0] !== folderId
         || !sha256Checksum || sha256Checksum !== appProperties?.digest || !appProperties?.billId || !appProperties?.imageId
-        || !mimeType || !Number.isSafeInteger(size) || size <= 0) denied();
+        || !mimeType || !Number.isSafeInteger(size) || size <= 0) {
+      logDriveError(step, 'invalid_metadata', requestId, httpStatus);
+      denied();
+    }
     return { billId: appProperties.billId, imageId: appProperties.imageId, digest: sha256Checksum, mime: mimeType, size };
   }
 
@@ -110,28 +174,31 @@ export function googleDriveImages(folderId: string, credentials: DriveCredential
     return api + '/' + encodeURIComponent(id) + '?' + fileOptions;
   }
 
-  async function head(id: string) {
-    const response = await request(fileUrl(id) + '&fields=' + fields);
+  async function head(id: string, requestId?: string) {
+    const response = await request('head', fileUrl(id) + '&fields=' + fields, {}, requestId);
     if (response.status === 404) {
       await response.body?.cancel().catch(() => {});
       return null;
     }
-    if (!response.ok) await reject(response);
-    return verified(await readJson<DriveFile>(response), id);
+    if (!response.ok) await reject('head', response, requestId);
+    return verified('head', await readJson<DriveFile>('head', response, requestId), id, requestId, response.status);
   }
 
   return {
     folderId,
-    async reserve() {
-      const response = await request(api + '/generateIds?count=1&space=drive&type=files');
-      if (!response.ok) await reject(response);
-      const { ids } = await readJson<{ ids?: string[] }>(response);
+    async reserve(requestId) {
+      const response = await request('reserve', api + '/generateIds?count=1&space=drive&type=files', {}, requestId);
+      if (!response.ok) await reject('reserve', response, requestId);
+      const { ids } = await readJson<{ ids?: string[] }>('reserve', response, requestId);
       const id = ids?.[0];
-      if (!id || !idPattern.test(id)) denied();
+      if (!id || !idPattern.test(id)) {
+        logDriveError('reserve', 'missing_id', requestId, response.status);
+        denied();
+      }
       return id;
     },
     head,
-    async put(id, bytes, attributes) {
+    async put(id, bytes, attributes, requestId) {
       const boundary = crypto.randomUUID();
       const metadata = {
         id, name: crypto.randomUUID() + (attributes.mime === 'image/jpeg' ? '.jpg' : '.webp'),
@@ -144,30 +211,35 @@ export function googleDriveImages(folderId: string, credentials: DriveCredential
         '\r\n--' + boundary + '\r\nContent-Type: ' + attributes.mime + '\r\n\r\n',
         bytes, '\r\n--' + boundary + '--\r\n',
       ]);
-      const response = await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&'
+      const response = await request('put', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&'
         + fileOptions + '&fields=' + fields, {
         method: 'POST',
         headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
         body,
-      });
+      }, requestId);
       if (response.status === 409) {
         await response.body?.cancel().catch(() => {});
         return null;
       }
-      if (!response.ok) await reject(response);
-      return verified(await readJson<DriveFile>(response), id);
+      if (!response.ok) await reject('put', response, requestId);
+      return verified('put', await readJson<DriveFile>('put', response, requestId), id, requestId, response.status);
     },
-    async get(id) {
-      const metadata = await head(id);
+    async get(id, requestId) {
+      const metadata = await head(id, requestId);
       if (!metadata) return null;
-      const response = await request(fileUrl(id) + '&alt=media');
+      const response = await request('get', fileUrl(id) + '&alt=media', {}, requestId);
       if (response.status === 404) {
         await response.body?.cancel().catch(() => {});
         return null;
       }
       const length = response.headers.get('Content-Length');
       if (response.status !== 200 || !response.body || (length !== null && Number(length) !== metadata.size)) {
-        return reject(response);
+        if (response.status === 200) {
+          await response.body?.cancel().catch(() => {});
+          logDriveError('get', 'invalid_stream', requestId, response.status);
+          denied();
+        }
+        return reject('get', response, requestId);
       }
       return { ...metadata, body: response.body };
     },
