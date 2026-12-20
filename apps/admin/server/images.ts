@@ -5,13 +5,13 @@ type Mime = 'image/jpeg' | 'image/webp';
 type ImageMetadata = { billId: string; imageId: string; digest: string; mime: string };
 export type StoredImage = ImageMetadata & { size: number };
 interface ImageStore {
-  head(id: string): Promise<StoredImage | null>;
-  put(id: string, bytes: Uint8Array<ArrayBuffer>, metadata: ImageMetadata): Promise<StoredImage | null>;
-  get(id: string): Promise<(StoredImage & { body: ReadableStream }) | null>;
+  head(id: string, requestId?: string): Promise<StoredImage | null>;
+  put(id: string, bytes: Uint8Array<ArrayBuffer>, metadata: ImageMetadata, requestId?: string): Promise<StoredImage | null>;
+  get(id: string, requestId?: string): Promise<(StoredImage & { body: ReadableStream }) | null>;
 }
 
 export type BillImageStore = ImageStore & (
-  { folderId: string; reserve(): Promise<string> } | { folderId?: undefined; reserve?: undefined }
+  { folderId: string; reserve(requestId?: string): Promise<string> } | { folderId?: undefined; reserve?: undefined }
 );
 
 export { googleDriveImages } from './drive-images.ts';
@@ -73,7 +73,7 @@ export async function handleBillImage(
   if (request.method === 'GET') {
     if (image.state !== 'ready' || !savedId || image.driveFolderId !== folder || image.digest == null
         || image.mimeType == null || image.sizeBytes == null) imageMissing();
-    const object = await store.get(savedId);
+    const object = await store.get(savedId, requestId);
     if (!object) imageMissing();
     if (!sameImage(object, { billId, imageId, digest: image.digest, mime: image.mimeType, size: image.sizeBytes })) {
       await object.body.cancel().catch(() => {});
@@ -93,7 +93,7 @@ export async function handleBillImage(
 
   if (!savedId && image.state !== 'ready' && image.billStatus === 'pending') {
     // The column comes from the configured provider. Bytes always use the winning D1 reservation.
-    const reservation = store.reserve ? await store.reserve() : crypto.randomUUID();
+    const reservation = store.reserve ? await store.reserve(requestId) : crypto.randomUUID();
     const columns = folder === null ? 'preview_object_id' : 'drive_file_id';
     await db.prepare(`
       UPDATE bill_images SET ${columns} = ?, drive_folder_id = ?, upload_digest = ?, upload_request_key = ?,
@@ -114,7 +114,7 @@ export async function handleBillImage(
   const column = folder === null ? 'preview_object_id' : 'drive_file_id';
   const expected = { billId, imageId, digest: hash, mime, size: bytes.byteLength };
   try {
-    const stored = await store.head(id) ?? await store.put(id, bytes, expected) ?? await store.head(id);
+    const stored = await store.head(id, requestId) ?? await store.put(id, bytes, expected, requestId) ?? await store.head(id, requestId);
     if (!stored || !sameImage(stored, expected)) storeMismatch();
   } catch (error) {
     await db.prepare(`UPDATE bill_images SET state = 'failed'
