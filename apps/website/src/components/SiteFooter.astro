@@ -1,6 +1,6 @@
 ---
 import { STUDIO_INFO } from '../data/business';
-import { ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
+import { COURSE_LOCALE_ROUTES, ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
 import type { Locale } from '../data/types';
 import { uiCopy } from '../lib/ui-copy';
 
@@ -9,7 +9,7 @@ const { locale } = Astro.props;
 const links = [
   [ROUTES.home, uiCopy.navHome[locale]],
   [SALON_LOCALE_ROUTES[locale], uiCopy.price[locale]],
-  [ROUTES.courses, uiCopy.learn[locale]],
+  [COURSE_LOCALE_ROUTES[locale], uiCopy.learn[locale]],
   [ROUTES.blog, uiCopy.blog[locale]],
   [ROUTES.contact, uiCopy.visit[locale]],
   ['/llms.txt', 'llms.txt'],

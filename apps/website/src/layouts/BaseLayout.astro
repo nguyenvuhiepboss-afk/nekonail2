@@ -7,7 +7,7 @@ import { getImage } from 'astro:assets';
 import logo from '../assets/images/logo.png';
 import bodyLatinFont from '../assets/fonts/plus-jakarta-sans-normal-latin.woff2?url';
 import displayLatinFont from '../assets/fonts/playfair-display-normal-400-latin.woff2?url';
-import { absoluteUrl, getHreflangForPath } from '../data/routes';
+import { absoluteUrl, COURSE_CLUSTER_PATHS, getHreflangForPath, SALON_CLUSTER_PATHS } from '../data/routes';
 import { STUDIO_INFO } from '../data/business';
 import { PRICE_GROUPS } from '../data/prices';
 import type { Locale, PublicArticleSummary } from '../data/types';
@@ -36,6 +36,7 @@ const {
   article, noindex = false, withCourseDialog = false, withLookPreviews = false,
   socialImage = lookImages.hero.src,
 } = Astro.props;
+const coursePage = COURSE_CLUSTER_PATHS.has(pathname);
 const canonical = absoluteUrl(pathname);
 const coverUrl = absoluteUrl(socialImage);
 const heroPreload = pathname === '/' ? await getImage({
@@ -44,6 +45,27 @@ const heroPreload = pathname === '/' ? await getImage({
 const businessId = absoluteUrl('/#salon');
 const websiteId = absoluteUrl('/#website');
 const ogLocales = { vi: 'vi_VN', en: 'en_US', ko: 'ko_KR', ja: 'ja_JP' };
+const serviceCatalog = SALON_CLUSTER_PATHS.has(pathname) ? {
+  '@type': 'OfferCatalog',
+  name: uiCopy.price[locale],
+  itemListElement: PRICE_GROUPS.map(group => ({
+    '@type': 'OfferCatalog',
+    name: group.title[locale],
+    itemListElement: group.items.map(item => {
+      const [minimum, maximum] = item.price.replaceAll('.', '').replace('đ', '').split(' - ').map(Number);
+      return {
+        '@type': 'Offer',
+        itemOffered: { '@type': 'Service', name: item.name[locale], provider: { '@id': businessId } },
+        priceSpecification: {
+          '@type': 'UnitPriceSpecification',
+          priceCurrency: 'VND',
+          unitText: item.unit[locale],
+          ...(maximum === undefined ? { price: minimum } : { minPrice: minimum, maxPrice: maximum }),
+        },
+      };
+    }),
+  })),
+} : undefined;
 const graph = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -63,25 +85,10 @@ const graph = {
         '@type': 'OpeningHoursSpecification', opens: STUDIO_INFO.opens, closes: STUDIO_INFO.closes,
       },
       sameAs: STUDIO_INFO.socialLinks.map(link => link.url),
-      hasOfferCatalog: {
-        '@type': 'OfferCatalog', name: uiCopy.price[locale],
-        itemListElement: PRICE_GROUPS.map(group => ({
-          '@type': 'OfferCatalog', name: group.title[locale],
-          itemListElement: group.items.map(item => ({
-            '@type': 'Offer',
-            itemOffered: { '@type': 'Service', name: item.name[locale] },
-            priceSpecification: {
-              '@type': 'PriceSpecification',
-              ...Object.fromEntries(item.price.match(/[\d.]+/g)!.map((value, index, values) => [
-                values.length === 1 ? 'price' : index === 0 ? 'minPrice' : 'maxPrice',
-                Number(value.replaceAll('.', '')),
-              ])),
-              priceCurrency: 'VND',
-              unitText: item.unit[locale],
-            },
-          })),
-        })),
-      },
+      ...(serviceCatalog && {
+        priceRange: '1.000đ - 200.000đ',
+        hasOfferCatalog: serviceCatalog,
+      }),
     },
     ...(breadcrumbs.length > 1 ? [{
       '@type': 'BreadcrumbList',
@@ -127,12 +134,12 @@ const graph = {
   </head>
   <body>
     <a class="skip-link" href="#main">{uiCopy.skip[locale]}</a>
-    <SiteHeader locale={locale} pathname={noindex ? '/' : pathname} />
+    <SiteHeader locale={locale} pathname={noindex ? '/' : pathname} coursePage={coursePage} />
     <main id="main" tabindex="-1"><slot /></main>
-    <ChannelDialog id="booking" locale={locale} looks={withLookPreviews ? [HERO_LOOK, ...GALLERY_LOOKS] : []} />
+    {!coursePage && <ChannelDialog id="booking" locale={locale} looks={withLookPreviews ? [HERO_LOOK, ...GALLERY_LOOKS] : []} />}
     {withCourseDialog && <ChannelDialog id="course" locale={locale} />}
     <SiteFooter locale={locale} />
-    <MobileCtaBar locale={locale} />
+    <MobileCtaBar locale={locale} coursePage={coursePage} />
     <div class="copy-status" role="status" data-copy-status></div>
     <script>import '../scripts/site';</script>
   </body>

@@ -1,12 +1,17 @@
 ---
 import logo from '../assets/images/logo.png';
-import { NAV_ITEMS, SALON_LOCALE_ROUTES } from '../data/routes';
+import { COURSE_LOCALE_ROUTES, NAV_ITEMS, SALON_LOCALE_ROUTES } from '../data/routes';
 import type { Locale } from '../data/types';
 import { uiCopy } from '../lib/ui-copy';
 import LocaleSwitcher from './LocaleSwitcher.astro';
 
-interface Props { locale: Locale; pathname: string }
-const { locale, pathname } = Astro.props;
+interface Props { locale: Locale; pathname: string; coursePage?: boolean }
+const { locale, pathname, coursePage = false } = Astro.props;
+const action = coursePage ? 'course' : 'booking';
+const hrefs: Partial<Record<(typeof NAV_ITEMS)[number]['key'], string>> = {
+  'bang-gia': SALON_LOCALE_ROUTES[locale],
+  'hoc-nail': COURSE_LOCALE_ROUTES[locale],
+};
 const labels = [uiCopy.looks, uiCopy.price, uiCopy.learn, uiCopy.blog, uiCopy.visit];
 ---
 <header class="site-header">
@@ -14,13 +19,13 @@ const labels = [uiCopy.looks, uiCopy.price, uiCopy.learn, uiCopy.blog, uiCopy.vi
     <a class="brand" href="/"><img src={logo.src} width={logo.width} height={logo.height} alt="Neko Nail" /></a>
     <nav aria-label={uiCopy.nav[locale]} class="site-nav">
       {NAV_ITEMS.map((item, index) => {
-        const href = item.key === 'bang-gia' ? SALON_LOCALE_ROUTES[locale] : item.href;
+        const href = hrefs[item.key] ?? item.href;
         return <a href={href} aria-current={pathname === href ? 'page' : undefined}>{labels[index][locale]}</a>;
       })}
     </nav>
     <div class="header-actions">
       <LocaleSwitcher locale={locale} pathname={pathname} />
-      <a class="btn btn-outline" href="#booking" data-dialog="booking-dialog">{uiCopy.book[locale]} <span aria-hidden="true">↗</span></a>
+      <a class="btn btn-outline" href={`#${action}`} data-dialog={`${action}-dialog`}>{(coursePage ? uiCopy.askCourse : uiCopy.book)[locale]} <span aria-hidden="true">↗</span></a>
     </div>
   </div>
 </header>

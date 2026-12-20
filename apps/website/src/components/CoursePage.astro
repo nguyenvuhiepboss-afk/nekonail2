@@ -1,0 +1,95 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from './Breadcrumbs.astro';
+import FaqList from './FaqList.astro';
+import { COURSE_FAQ, COURSE_OVERVIEW, COURSE_PAGE_COPY } from '../data/courses';
+import { COURSE_LOCALE_ROUTES, ROUTES } from '../data/routes';
+import type { Locale } from '../data/types';
+import { getCopy } from '../i18n';
+import { uiCopy } from '../lib/ui-copy';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const breadcrumbs = [{ label: uiCopy.navHome[locale], href: ROUTES.home }, { label: uiCopy.learn[locale] }];
+const { audienceGroups, tracks, practiceStages, studioReasons, trialSteps, photoSlots } = COURSE_OVERVIEW;
+const [heroPhoto, ...classPhotos] = photoSlots;
+const page = getCopy(locale).pages.course;
+const copy = COURSE_PAGE_COPY[locale];
+---
+<BaseLayout locale={locale} pathname={COURSE_LOCALE_ROUTES[locale]} title={page.title} description={page.description}
+  breadcrumbs={breadcrumbs} withCourseDialog>
+  <div class="wrap">
+    <Breadcrumbs items={breadcrumbs} locale={locale} />
+    <header class="course-hero two-columns">
+      <div>
+        <p class="eyebrow">{copy.eyebrow}</p>
+        <h1>{page.h1}</h1>
+        <p class="section-lead">{page.answer}</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#course" data-dialog="course-dialog">{uiCopy.askCourse[locale]} <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="#lo-trinh">{copy.practiceLink} <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <div class="photo-slot"><strong>{heroPhoto.label[locale]}</strong></div>
+    </header>
+
+    <section class="main-section" aria-labelledby="audience-title">
+      <h2 class="section-title section-head" id="audience-title">{copy.audienceTitle}</h2>
+      <div class="three-columns">
+        {audienceGroups.map(item => <div class="panel"><h3>{item.title[locale]}</h3><p>{item.description[locale]}</p></div>)}
+      </div>
+    </section>
+
+    <section class="main-section" aria-labelledby="track-title">
+      <h2 class="section-title section-head" id="track-title">{copy.trackTitle}</h2>
+      <div class="two-columns">
+        {tracks.map(track => <div class="panel panel-rose">
+          <h3>{track.title[locale]}</h3><p>{track.description[locale]}</p>
+          <a class="text-link course-contact" href="#course" data-dialog="course-dialog">{copy.trackContact} <span aria-hidden="true">↗</span></a>
+        </div>)}
+      </div>
+    </section>
+
+    <section id="lo-trinh" class="main-section" aria-labelledby="practice-title">
+      <h2 class="section-title section-head" id="practice-title">{copy.practiceTitle}</h2>
+      <ol class="three-columns step-list">
+        {practiceStages.map(item => <li class="panel"><h3>{item.title[locale]}</h3><p>{item.description[locale]}</p></li>)}
+      </ol>
+    </section>
+
+    <section class="main-section" aria-labelledby="photos-title">
+      <h2 class="section-title section-head" id="photos-title">{copy.photosTitle}</h2>
+      <div class="two-columns">
+        {classPhotos.map(slot => <div class="photo-slot"><strong>{slot.label[locale]}</strong></div>)}
+      </div>
+    </section>
+
+    <section class="main-section" aria-labelledby="studio-title">
+      <h2 class="section-title section-head" id="studio-title">{copy.studioTitle}</h2>
+      <div class="three-columns">
+        {studioReasons.map(item => <div class="panel"><h3>{item.title[locale]}</h3><p>{item.description[locale]}</p></div>)}
+      </div>
+    </section>
+
+    <section class="main-section" aria-labelledby="trial-title">
+      <h2 class="section-title section-head" id="trial-title">{copy.contactTitle}</h2>
+      <ol class="three-columns step-list">
+        {trialSteps.map(item => <li class="panel"><h3>{item.title[locale]}</h3><p>{item.description[locale]}</p></li>)}
+      </ol>
+    </section>
+
+    <section class="main-section" aria-labelledby="course-faq-title">
+      <h2 class="section-title section-head" id="course-faq-title">{copy.faqTitle}</h2>
+      <FaqList items={COURSE_FAQ} locale={locale} />
+    </section>
+
+    <section class="panel panel-rose main-section" aria-labelledby="course-cta-title">
+      <h2 class="section-title" id="course-cta-title">{copy.finalTitle}</h2>
+      <p>{copy.finalDescription}</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#course" data-dialog="course-dialog">{uiCopy.askCourse[locale]} <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+    <div class="page-end"></div>
+  </div>
+</BaseLayout>

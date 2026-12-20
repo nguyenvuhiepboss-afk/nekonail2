@@ -20,8 +20,8 @@ Tài liệu phụ đã đối chiếu: `operations/ke-hoach-seo-geo-neko-nail.md
 
 - Chỉ có khung tối thiểu: `package.json` (`astro: ^5.0.0`, Node `>=20`), `astro.config.mjs` (`site: 'https://nekonail.vn'`, `output: 'static'`), `tsconfig.json` (`extends: astro/tsconfigs/strict`), `public/robots.txt`, `src/pages/index.astro`, `src/pages/404.astro`.
 - **Chưa cài `node_modules`** (Node cục bộ `v22.23.4`, npm `10.9.9`). Chưa có `@astrojs/check`, `typescript`, `@cloudflare/workers-types`.
-- **Lỗi cũ cần sửa (Frontend)**: `src/pages/index.astro` dòng 3 và dòng 57 đang ghi `09:00 - 20:30` -> phải đổi thành `09:00-19:30`.
-- **Thiếu trong `public/`**: tệp xác minh TikTok `tiktokHHOWrmIAKg41UwmKqjwti0UoNsxnMxoI.txt` (không được tự tạo nội dung giả; chờ chủ tiệm copy từ repo cũ).
+- **Giờ hiển thị**: `09:00–19:30`, lấy từ `src/data/business.ts` và dùng cùng ký tự en dash trong `src/components/Hero.astro`.
+- **Tệp xác minh TikTok**: bản sao nguyên byte từ `nekonail.vn` nằm trong `public/`.
 
 ### Điểm lệch giữa các tài liệu cần thống nhất
 
@@ -33,10 +33,9 @@ Tài liệu phụ đã đối chiếu: `operations/ke-hoach-seo-geo-neko-nail.md
    - 3 ảnh lớp học trang `/dao-tao-nail-ha-noi/` (bàn thực hành, buổi học trực tiếp, thành phẩm học viên).
    - 1 ảnh mặt tiền/biển hiệu thật thay ảnh minh họa ở `/lien-he/`.
    - Học phí, số buổi, thời lượng buổi, sĩ số, lịch khai giảng, chính sách học thử/bảo lưu.
-   - Nhãn **Phổ biến** (`popular: true`) cho *Sơn Gel (bao gồm cứng móng)* và *Gắn móng úp (XGEL)*.
+   - Bảng giá HTML trình bày trung tính, dùng tên dịch vụ, đơn vị và giá theo bảng gốc.
    - Số điện thoại (nếu công khai), thời lượng làm móng trung bình, phương thức thanh toán.
    - Rà soát ngôn ngữ bản địa (`en`, `ko`, `ja`).
-   - Tệp xác minh TikTok `tiktokHHOWrmIAKg41UwmKqjwti0UoNsxnMxoI.txt`.
 
 ## 2. Sơ đồ kiến trúc tổng thể
 
@@ -94,7 +93,10 @@ Nguồn dữ liệu định tuyến duy nhất: `apps/website/src/data/routes.ts
 | `/en/hanoi-nail-salon/` | `en` | Landing dịch vụ tiếng Anh (giá VND, giờ `09:00-19:30`, giữ địa chỉ tiếng Việt) | Cụm `salon` (`vi`, `en`, `ko`, `ja`, `x-default`) | `https://nekonail.vn/en/hanoi-nail-salon/` |
 | `/ko/hanoi-nail-salon/` | `ko` | Landing dịch vụ tiếng Hàn (giá VND, giờ `09:00-19:30`, giữ địa chỉ tiếng Việt) | Cụm `salon` (`vi`, `en`, `ko`, `ja`, `x-default`) | `https://nekonail.vn/ko/hanoi-nail-salon/` |
 | `/ja/hanoi-nail-salon/` | `ja` | Landing dịch vụ tiếng Nhật (giá VND, giờ `09:00-19:30`, giữ địa chỉ tiếng Việt) | Cụm `salon` (`vi`, `en`, `ko`, `ja`, `x-default`) | `https://nekonail.vn/ja/hanoi-nail-salon/` |
-| `/dao-tao-nail-ha-noi/` | `vi` | Landing page Học nail (10 khối đúng đặc tả, giữ chỗ chờ ảnh/học phí/lịch) | Không gắn giả | `https://nekonail.vn/dao-tao-nail-ha-noi/` |
+| `/dao-tao-nail-ha-noi/` | `vi` | Trang Học nail với ba ô chờ ảnh và CTA tư vấn | Cụm `course` | `https://nekonail.vn/dao-tao-nail-ha-noi/` |
+| `/en/nail-classes/` | `en` | Trang Học nail tiếng Anh | Cụm `course`, đích `x-default` | `https://nekonail.vn/en/nail-classes/` |
+| `/ko/nail-classes/` | `ko` | Trang Học nail tiếng Hàn | Cụm `course` | `https://nekonail.vn/ko/nail-classes/` |
+| `/ja/nail-classes/` | `ja` | Trang Học nail tiếng Nhật | Cụm `course` | `https://nekonail.vn/ja/nail-classes/` |
 | `/lien-he/` | `vi` | Địa chỉ + Sao chép + Mở Google Maps + ảnh mặt tiền minh họa + iframe Maps trực tiếp + 4 thẻ MXH (bỏ khung ghi chú riêng khách Hàn/Nhật) | Không gắn giả | `https://nekonail.vn/lien-he/` |
 | `/cam-nang/` | `vi` | Danh sách Blog lọc 4 nhóm (`Tất cả / Mẫu nail / Chăm sóc móng / Học nail`), chỉ hiện bài `published` | Không gắn giả | `https://nekonail.vn/cam-nang/` |
 | `/cam-nang/<slug>/` | `vi` | Chi tiết bài cẩm nang (`status: published`) kèm `BlogPosting` JSON-LD | Không gắn giả | `https://nekonail.vn/cam-nang/<slug>/` |
@@ -125,7 +127,7 @@ Nguyên tắc bắt buộc: **tất cả file trong `src/data/` là TypeScript t
 | `src/data/business.ts` | Thông tin tiệm (`Neko Nail`, địa chỉ `11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội`, giờ `09:00-19:30`, `mapsUrl`, `mapsEmbedSrc`, `socialLinks` 4 kênh, `bookingChannels` đúng thứ tự FB/IG/Threads, `quickFacts` 4 ô) | Hero, FactsStrip, LienHe, BookingDialog, JSON-LD, MCP (`get_studio_info`, `get_booking_links`) |
 | `src/data/prices.ts` | `PRICE_GROUPS` đúng 4 nhóm (`basic`: 5, `ext`: 4, `design`: 5, `charm`: 3 = 17 hạng mục) đa ngôn ngữ `vi/en/ko/ja`, kèm `popular?: boolean` có thể bật/tắt tập trung | PriceTables, `/en|ko|ja/hanoi-nail-salon/`, JSON-LD `hasOfferCatalog`, MCP (`list_services`) |
 | `src/data/gallery.ts` | `HERO_LOOK` (`jelly-swirl`, `DgZ9Rz4o-7O`) và `GALLERY_LOOKS` đúng thứ tự 6 mẫu (`pastel-pearl`, `cherry-flower`, `pearl-flower`, `fig-red`, `amber-brown`, `smoky-flower`) + filter (`all/soft/sparkle/art`) + ánh xạ file ảnh trong `src/assets/` | Hero, NailGallery, BookingDialog thumbnail, MCP (`list_designs`) |
-| `src/data/courses.ts` | Cấu trúc landing page Học nail (3 nhóm đồng cảm, 2 hướng học, 3 chặng thực hành, 3 điểm tại studio, 3 bước học thử, 3 slot ảnh chờ thật, trạng thái chờ học phí/lịch học `pendingFields`, FAQ kèm `showBookingChips: true`) | `/dao-tao-nail-ha-noi/`, CourseDialog, MCP (`get_course_overview`) |
+| `src/data/courses.ts` | Cấu trúc landing page Học nail (3 nhóm đồng cảm, 2 hướng học, 3 chặng thực hành, 3 điểm tại studio, 3 bước tư vấn, 3 ô chờ ảnh, trạng thái chờ lịch học `pendingFields`, FAQ kèm `showBookingChips: true`) | `/dao-tao-nail-ha-noi/`, CourseDialog, MCP (`get_course_overview`) |
 | `src/data/faqs.ts` | FAQ trang chủ (4 câu, không đẩy giá) và FAQ học nail; cờ `showBookingChips` để render 3 chip kênh chat trực tiếp | Trang chủ, `/dao-tao-nail-ha-noi/` |
 | `src/data/i18n/{vi,en,ko,ja}.ts` | Chuỗi UI, metadata SEO, nội dung định vị 4 ngôn ngữ (không chứa em dash, không đẩy giá ở vùng đầu trang chủ) | Pages, Components, SeoHead |
 

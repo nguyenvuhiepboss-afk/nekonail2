@@ -36,13 +36,13 @@ Phạm vi: chỉ trong `apps/website/` (không chạm `apps/admin/`, không tạ
 | Mức độ | Vị trí | Tác động & Đề xuất |
 |---|---|---|
 | **Medium** | `apps/website/functions/_mcp/rateLimit.ts:21` | Bộ đếm HTTP `429` nằm trong bộ nhớ isolate nên chỉ nhất quán trên từng POP/isolate. Trước khi mở traffic lớn, bật thêm Cloudflare WAF Rate Limiting Rules cho `/mcp` (hoặc Durable Object/KV). |
-| **Medium** | `apps/website/functions/_mcp/tools.ts:888` | `validateSectionChanges` chưa khóa schema chi tiết cho `course`, `note` và khóa tùy ý trong `social`. Cần bổ sung schema chặt trước khi dùng dữ liệu đề xuất tự động từ D1. |
-| **Medium** | `apps/website/public/data/articles.json` (chưa sinh) | `dist/data/articles.json` chưa tồn tại nên `list_articles`/`get_article` trả `snapshotAvailable: false`. Khi thêm bước sinh file lúc build, bắt buộc lọc chỉ `status === 'published'`. |
+| **Đã xử lý** | `apps/website/functions/_mcp/tools.ts` | Đề xuất `course`, `note` và `social` được kiểm tra khóa, kiểu dữ liệu và độ dài trước khi lưu. |
+| **Đã xử lý** | `apps/website/src/pages/data/articles.json.ts` | Build sinh snapshot từ bài đã xuất bản. |
 | **Low-Medium** | `apps/website/public/_headers` + `astro.config.mjs` | Hai SHA-256 hash trong `script-src` phụ thuộc nội dung inline script do Astro đóng gói (`site.ts`, `FilterBar.astro`). Nếu sửa 2 file này phải cập nhật lại hash, hoặc cấu hình Vite/Astro xuất script rời để chỉ cần `script-src 'self'`. |
-| **Low** | `apps/website/package.json` | Chưa có `package-lock.json`, nên `npm audit --audit-level=high` báo `ENOLOCK`. Cần sinh và commit lockfile, chạy `npm audit` trong CI. |
+| **Mở** | `apps/website/package-lock.json` | Đã có lockfile độc lập. Audit báo 8 cảnh báo và đề xuất nâng Astro lên 7.5.2. Xem [review-pr.md](review-pr.md). |
 | **Low** | `apps/website/functions/_mcp/audit.ts:5` | `hashIp` băm SHA-256 không muối; nên thêm secret `MCP_LOG_SALT` tùy chọn khi triển khai nếu cần chống tra ngược IPv4 từ log. |
-| **Low** | `apps/website/src/pages/sitemap.xml.ts:17,21` | Chưa escape ký tự XML đặc biệt (`&`, `<`, `>`, `"`); hiện tại mọi route/slug là ASCII an toàn nhưng nên thêm hàm escape phòng thủ. |
-| **Info** | `apps/website/public/` & Preview | Chưa có tệp xác minh TikTok thật `tiktokHHOWrmIAKg41UwmKqjwti0UoNsxnMxoI.txt` (chép từ repo cũ, không tự bịa). Cấu hình `X-Robots-Tag: noindex` riêng cho Preview Deployments trên Cloudflare Pages. Duyệt tay Markdown trước khi đổi `status: published`. |
+| **Đã xử lý** | `apps/website/src/pages/sitemap.xml.ts` | Sitemap thoát URL trong node và thuộc tính XML. |
+| **Info** | `apps/website/public/` & Preview | Tệp xác minh TikTok lấy từ URL công khai trên `nekonail.vn`. Cấu hình `X-Robots-Tag: noindex` riêng cho Preview Deployments trên Cloudflare Pages. Duyệt tay Markdown trước khi đổi `status: published`. |
 | **Info** | `apps/website/functions/mcp.ts:26` | `Access-Control-Allow-Origin: *` phù hợp cho MCP công khai stateless (không dùng cookie, không đặt `Access-Control-Allow-Credentials`). |
 
 ## 4. Kiểm chứng

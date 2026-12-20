@@ -123,27 +123,27 @@ export const uiCopy = {
   },
   "bookingCopy": {
     "vi": "Chọn Facebook, Instagram hoặc Threads để chat đặt lịch trực tiếp với Neko Nail.",
-    "en": "Pick a look and preferred time, copy the message template, then choose Facebook, Instagram, or Threads to chat with us.",
-    "ko": "디자인과 희망 일시를 고른 뒤 메시지를 복사하고 Facebook, Instagram, Threads 중 하나로 채팅하세요.",
-    "ja": "デザインと希望日時を選んでメッセージをコピーし、Facebook・Instagram・Threadsからご連絡ください。"
+    "en": "Choose Facebook, Instagram or Threads and send us a reference photo and your preferred time.",
+    "ko": "Facebook, Instagram, Threads 중 편한 채널로 원하는 디자인 사진과 방문 희망 시간을 보내주세요.",
+    "ja": "Facebook、Instagram、Threadsのいずれかから、希望のデザイン画像とご来店希望日時をお送りください。"
   },
   "selectedHint": {
     "vi": "Mẫu bạn vừa chọn",
-    "en": "Pre-selected design",
-    "ko": "선택된 디자인",
-    "ja": "選択中のデザイン"
+    "en": "Selected design",
+    "ko": "선택한 디자인",
+    "ja": "選んだデザイン"
   },
   "askCourse": {
-    "vi": "Nhận tư vấn lịch học",
-    "en": "Ask about dates & trial",
-    "ko": "일정·체험 문의하기",
-    "ja": "日程・体験を相談する"
+    "vi": "Hỏi lớp học",
+    "en": "Ask about classes",
+    "ko": "수업 문의",
+    "ja": "レッスン相談"
   },
   "courseModalCopy": {
-    "vi": "Chọn Facebook, Instagram hoặc Threads để hỏi lịch học và học phí trực tiếp với Neko Nail.",
-    "en": "Pick your goal, copy the message, then choose Facebook, Instagram, or Threads to ask about schedules and tuition.",
-    "ko": "학습 목표를 고른 뒤 메시지를 복사하고 Facebook, Instagram, Threads 중 하나로 문의하세요.",
-    "ja": "目標を選んでメッセージをコピーし、Facebook・Instagram・Threadsでお問い合わせください。"
+    "vi": "Chọn Facebook, Instagram hoặc Threads và nhắn Neko về kỹ thuật bạn muốn học.",
+    "en": "Choose Facebook, Instagram or Threads and tell Neko what you’d like to learn.",
+    "ko": "Facebook, Instagram, Threads 중 편한 채널로 배우고 싶은 내용을 알려주세요.",
+    "ja": "Facebook、Instagram、Threadsのいずれかから、学びたい内容をお聞かせください。"
   },
   "choosePlatform": {
     "vi": "Chọn nền tảng chat với shop",
@@ -166,8 +166,8 @@ export const uiCopy = {
   "browseLooks": {
     "vi": "Xem 6 mẫu nổi bật",
     "en": "See 6 featured designs",
-    "ko": "인기 디자인 6종 보기",
-    "ja": "人気デザイン6種を見る"
+    "ko": "추천 디자인 6종 보기",
+    "ja": "ネイルデザイン6例を見る"
   },
   "pricePageTitle": {
     "vi": "Bảng giá dịch vụ Neko Nail",

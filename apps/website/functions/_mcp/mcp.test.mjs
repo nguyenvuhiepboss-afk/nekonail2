@@ -404,7 +404,7 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     assert.equal(parseToolPayload(noSnapGet).error.code, 'SNAPSHOT_UNAVAILABLE');
   });
 
-  it('get_course_overview reports pending fields honestly without inventing tuition', async () => {
+  it('get_course_overview reports pending fields and keeps tuition out of the public payload', async () => {
     const res = await callRpc({
       jsonrpc: '2.0',
       id: 19,
@@ -414,7 +414,7 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     const data = parseToolPayload(res);
     assert.equal(data.tracks.length, 2);
     assert.equal(data.practiceStages.length, 3);
-    assert.ok(data.pendingFields.includes('tuition'));
+    assert.doesNotMatch(JSON.stringify(data), /tuition|học phí/i);
     assert.ok(data.pendingFields.includes('schedule'));
   });
 
@@ -704,6 +704,34 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     assert.equal(data.persisted, true);
     assert.equal(data.status, 'pending_review');
     assert.equal(db.proposals.length, 1);
+  });
+
+  it('validates course, note and social proposal fields before writing them', async () => {
+    const db = createMockDb();
+    const env = { MCP_ADMIN_TOKEN: TEST_ADMIN_TOKEN, DB: db };
+    const headers = { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` };
+    const schedule = { vi: 'Liên hệ', en: 'Contact us', ko: '문의', ja: 'お問い合わせ' };
+    const cases = [
+      ['course', { sessionCount: 4, schedule }, true],
+      ['note', { text: 'Review the new course copy.', locale: 'en' }, true],
+      ['social', { tiktok: 'https://www.tiktok.com/@neko.nail' }, true],
+      ['course', { sessionCount: 'four' }, false],
+      ['course', { schedule: { vi: 'Liên hệ' } }, false],
+      ['course', { extra: 'Unrecognized field' }, false],
+      ['note', { text: 'Review', locale: 'fr' }, false],
+      ['note', { text: ' ' }, false],
+      ['social', { newsletter: 'https://example.org' }, false],
+    ];
+    for (const [index, [section, changes, valid]] of cases.entries()) {
+      const result = await callRpc({
+        jsonrpc: '2.0',
+        id: 100 + index,
+        method: 'tools/call',
+        params: { name: 'update_studio_data', arguments: { section, changes, summary: 'Review update' } },
+      }, env, { ip: `203.0.113.${100 + index}`, headers });
+      assert.equal(Boolean(result.body.result.isError), !valid, `${section}: ${JSON.stringify(changes)}`);
+    }
+    assert.equal(db.proposals.length, 3);
   });
 
   it('enforces HTTP 429 with Retry-After on read and write rate-limit buckets', async () => {
