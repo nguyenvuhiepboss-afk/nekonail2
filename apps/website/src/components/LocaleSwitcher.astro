@@ -8,11 +8,17 @@ const { locale, pathname } = Astro.props;
 const names = { vi: 'Tiếng Việt', en: 'English', ko: '한국어', ja: '日本語' };
 const locales: Locale[] = ['vi', 'en', 'ko', 'ja'];
 ---
-<nav class="locale-switcher" aria-label={uiCopy.language[locale]}>
-  {locales.map(language => (
-    <a href={getLocaleSwitchHref(pathname, language)} lang={language} hreflang={language}
-      aria-label={`${language.toUpperCase()} · ${names[language]}`} aria-current={language === locale ? 'page' : undefined}>
-      {language.toUpperCase()}
-    </a>
-  ))}
-</nav>
+<details class="header-dropdown locale-switcher" name="header-dropdown">
+  <summary class="btn btn-outline dropdown-trigger" aria-controls="header-languages"
+    aria-label={`${locale.toUpperCase()} · ${uiCopy.language[locale]} · ${names[locale]}`}>
+    {locale.toUpperCase()}
+  </summary>
+  <nav id="header-languages" class="dropdown-panel" aria-label={uiCopy.language[locale]}>
+    {locales.map(language => (
+      <a href={getLocaleSwitchHref(pathname, language)} lang={language} hreflang={language}
+        aria-current={language === locale ? 'page' : undefined}>
+        <span>{language.toUpperCase()}</span> {names[language]}
+      </a>
+    ))}
+  </nav>
+</details>

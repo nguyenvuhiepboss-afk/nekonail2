@@ -52,6 +52,12 @@ if (!AXE_PATH) throw new Error('axe.min.js not found');
 const { chromium } = require(PLAYWRIGHT_PATH);
 
 const VIEWPORTS = [320, 390, 430, 768, 1440];
+const SALON_ROUTES = {
+  vi: '/lam-nail-chua-boc/',
+  en: '/en/hanoi-nail-salon/',
+  ko: '/ko/hanoi-nail-salon/',
+  ja: '/ja/hanoi-nail-salon/',
+};
 const COURSE_ROUTES = {
   vi: '/dao-tao-nail-ha-noi/',
   en: '/en/nail-classes/',
@@ -195,6 +201,99 @@ async function main() {
   });
 
   try {
+    await runCheck('Header dropdowns', 'Navigation and locale controls across salon and course routes', async () => {
+      const context = await browser.newContext({ reducedMotion: 'reduce' });
+      try {
+        await context.route('**/*', route => route.request().url().startsWith(`${baseUrl}/`)
+          ? route.continue() : route.abort());
+        const page = await context.newPage();
+        const localeTrigger = page.locator('.locale-switcher > summary');
+        const menuTrigger = page.locator('.mobile-nav > summary');
+
+        async function checkDropdown(trigger, panel, where) {
+          const id = await panel.getAttribute('id');
+          assert.ok(id, where);
+          assert.equal(await trigger.getAttribute('aria-controls'), id, where);
+          const collapsed = trigger.and(page.locator('[aria-expanded="false"]'));
+          const expanded = trigger.and(page.locator('[aria-expanded="true"]'));
+          await collapsed.waitFor();
+          assert.equal(await panel.isVisible(), false, where);
+          const box = await trigger.boundingBox();
+          assert.ok(box?.width >= 44 && box.height >= 44, where);
+
+          await trigger.press('Space');
+          await expanded.waitFor();
+          await panel.waitFor({ state: 'visible' });
+          const panelBox = await panel.boundingBox();
+          assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= page.viewportSize().width, where);
+          const links = panel.getByRole('link');
+          await page.keyboard.press('Tab');
+          assert.ok(await links.first().evaluate(link => link === document.activeElement), where);
+          await page.keyboard.press('Escape');
+          await collapsed.waitFor();
+          await panel.waitFor({ state: 'hidden' });
+          assert.ok(await trigger.evaluate(el => el === document.activeElement), where);
+
+          await trigger.click();
+          await expanded.waitFor();
+          await page.mouse.click(4, 300);
+          await collapsed.waitFor();
+          await panel.waitFor({ state: 'hidden' });
+        }
+
+        for (const routes of [SALON_ROUTES, COURSE_ROUTES]) {
+          for (const [locale, route] of Object.entries(routes)) {
+            for (const width of VIEWPORTS) {
+              const where = `${route} @${width}px`;
+              await page.setViewportSize({ width, height: 900 });
+              await page.goto(`${baseUrl}${route}`, { waitUntil: 'load' });
+              assert.equal(await localeTrigger.count(), 1, where);
+              assert.equal((await localeTrigger.textContent()).trim(), locale.toUpperCase(), where);
+              const localePanel = page.locator('.locale-switcher nav');
+              await checkDropdown(localeTrigger, localePanel, where);
+
+              const nav = page.locator('.site-header').getByRole('navigation')
+                .filter({ has: page.locator('a[href="/cam-nang/"]') });
+              if (width < 1024) {
+                const menuPanel = page.locator('.mobile-nav nav');
+                await checkDropdown(menuTrigger, menuPanel, where);
+                await menuTrigger.click();
+                await localeTrigger.click();
+                await menuPanel.waitFor({ state: 'hidden' });
+                await localePanel.waitFor({ state: 'visible' });
+                await menuTrigger.click();
+                await localePanel.waitFor({ state: 'hidden' });
+              } else {
+                assert.equal(await menuTrigger.isVisible(), false, where);
+              }
+              await nav.waitFor();
+              assert.equal(await nav.count(), 1, `${where} visible main navigation`);
+              const linkedRoutes = routes === SALON_ROUTES ? COURSE_ROUTES : SALON_ROUTES;
+              const menuHref = linkedRoutes[locale];
+              await nav.locator(`a[href="${menuHref}"]`).click();
+              await page.waitForURL(`${baseUrl}${menuHref}`);
+
+              await localeTrigger.click();
+              const links = localePanel.getByRole('link');
+              await links.first().waitFor();
+              assert.deepEqual(await links.evaluateAll(elements => elements.map(link => [
+                link.getAttribute('hreflang'), link.getAttribute('href'), link.getAttribute('lang'),
+              ])), Object.entries(linkedRoutes).map(([language, href]) => [language, href, language]), where);
+              assert.equal(await localePanel.locator('[aria-current="page"]').getAttribute('hreflang'), locale, where);
+              const languages = Object.keys(linkedRoutes);
+              const nextLocale = languages[(languages.indexOf(locale) + 1) % languages.length];
+              await localePanel.locator(`a[hreflang="${nextLocale}"]`).click();
+              await page.waitForURL(`${baseUrl}${linkedRoutes[nextLocale]}`);
+              assert.equal(await page.locator('html').getAttribute('lang'), nextLocale, where);
+            }
+          }
+        }
+        return `${2 * Object.keys(SALON_ROUTES).length * VIEWPORTS.length} checks across 4 locales and 5 viewports, including keyboard, outside click, and both navigation flows`;
+      } finally {
+        await context.close();
+      }
+    });
+
     await runCheck('Brand update', 'Facebook, heading rhythm, footer and decorative cats across locales', async () => {
       const context = await browser.newContext();
       const issues = [];
@@ -454,7 +553,7 @@ async function main() {
 
     // 2. No-JS scenario
     await runCheck('2. No-JS Degradation', 'Content, 17 HTML price items, 3 booking links, and navigation work with JS disabled', async () => {
-      const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+      const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
       const page = await context.newPage();
 
       // Home page
@@ -465,21 +564,25 @@ async function main() {
       assert.deepEqual(fallbackLinks, EXPECTED_CHANNELS, `Booking fallback links mismatch: ${fallbackLinks}`);
 
       // Navigate via header link to pricing without JS
-      await page.locator('header nav a[href="/lam-nail-chua-boc/"]').click();
+      await page.locator('.mobile-nav > summary').click();
+      await page.locator('.mobile-nav a[href="/lam-nail-chua-boc/"]').click();
       await page.waitForURL('**/lam-nail-chua-boc/');
       const priceRowCount = await page.locator('table.price-table tbody tr').count();
       assert.equal(priceRowCount, 17, `Expected 17 price rows, got ${priceRowCount}`);
 
       // Switch to EN via locale switcher without JS
+      await page.locator('.locale-switcher > summary').click();
       await page.locator('.locale-switcher a[href="/en/hanoi-nail-salon/"]').click();
       await page.waitForURL('**/en/hanoi-nail-salon/');
       const enRows = await page.locator('table.price-table tbody tr').count();
       assert.equal(enRows, 17, `Expected 17 EN price rows, got ${enRows}`);
 
       // Traverse all course locales and open their contact fallback without JS.
-      await page.locator(`.site-nav a[href="${COURSE_ROUTES.en}"]`).click();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.locator(`.desktop-nav a[href="${COURSE_ROUTES.en}"]`).click();
       await page.waitForURL(`**${COURSE_ROUTES.en}`);
       for (const [locale, route] of Object.entries(COURSE_ROUTES)) {
+        await page.locator('.locale-switcher > summary').click();
         await page.locator(`.locale-switcher a[hreflang="${locale}"]`).click();
         await page.waitForURL(`**${route}`);
         await page.locator('main a[href="#course"]').first().click();
@@ -515,24 +618,21 @@ async function main() {
     // 4. Accessibility with axe-core
     await runCheck('4. Accessibility (axe-core)', `Scan all ${ALL_ROUTES.length} routes for WCAG violations (0 critical/serious)`, async () => {
       const axeSource = fs.readFileSync(AXE_PATH, 'utf8');
-      const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1440, height: 900 } });
+      const context = await browser.newContext({ bypassCSP: true, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
 
       const seriousOrCritical = [];
       const minorOrModerate = [];
 
-      for (const route of ALL_ROUTES) {
-        await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
-        await page.evaluate(() => document.fonts.ready);
-        await page.evaluate(axeSource);
-        const axeResult = await page.evaluate(async () => {
-          return await window.axe.run(document, {
+      async function scan(label, scope) {
+        const axeResult = await page.evaluate(scope => {
+          return window.axe.run(scope ?? document, {
             runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
           });
-        });
+        }, scope);
 
         for (const v of axeResult.violations) {
-          const summary = `${route}: [${v.impact}] ${v.id} (${v.nodes.length} nodes) - ${v.help}`;
+          const summary = `${label}: [${v.impact}] ${v.id} (${v.nodes.length} nodes) - ${v.help}`;
           if (v.impact === 'critical' || v.impact === 'serious') {
             seriousOrCritical.push(summary);
           } else {
@@ -540,11 +640,29 @@ async function main() {
           }
         }
       }
+      for (const route of ALL_ROUTES) {
+        await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(axeSource);
+        await scan(route);
+      }
+
+      await page.setViewportSize({ width: 320, height: 900 });
+      for (const route of Object.values(SALON_ROUTES)) {
+        await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(axeSource);
+        for (const dropdown of ['mobile-nav', 'locale-switcher']) {
+          await page.locator(`.${dropdown} > summary`).click();
+          await page.locator(`.${dropdown}[open] .dropdown-panel a`).first().waitFor();
+          await scan(`${route} ${dropdown} open`, '.site-header');
+        }
+      }
 
       await context.close();
       assert.equal(seriousOrCritical.length, 0, seriousOrCritical.join('\n'));
       const extra = minorOrModerate.length > 0 ? `; moderate/minor: ${minorOrModerate.join(' | ')}` : '';
-      return `0 critical/serious violations across ${ALL_ROUTES.length} routes${extra}`;
+      return `0 critical/serious violations across ${ALL_ROUTES.length} routes and 8 open dropdown states${extra}`;
     });
 
     // 5. Interactive UI flows

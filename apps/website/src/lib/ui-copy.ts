@@ -13,6 +13,12 @@ export const uiCopy = {
     "ko": "메인 메뉴",
     "ja": "メインメニュー"
   },
+  "menu": {
+    "vi": "Menu",
+    "en": "Menu",
+    "ko": "메뉴",
+    "ja": "メニュー"
+  },
   "navHome": {
     "vi": "Trang chủ",
     "en": "Home",

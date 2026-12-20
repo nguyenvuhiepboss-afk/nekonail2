@@ -1,3 +1,34 @@
+for (const dropdown of document.querySelectorAll<HTMLDetailsElement>('.header-dropdown')) {
+  const trigger = dropdown.querySelector('summary');
+  const panel = dropdown.querySelector<HTMLElement>('.dropdown-panel');
+  if (!trigger || !panel) continue;
+
+  const syncExpanded = () => {
+    trigger.setAttribute('aria-expanded', String(dropdown.open));
+    panel.inert = !dropdown.open;
+  };
+  syncExpanded();
+  dropdown.addEventListener('toggle', syncExpanded);
+
+  const closeWhenOutside = (event: Event) => {
+    if (dropdown.open && !event.composedPath().includes(dropdown)) dropdown.open = false;
+  };
+  document.addEventListener('click', closeWhenOutside);
+  document.addEventListener('focusin', closeWhenOutside);
+
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !dropdown.open || trigger.getClientRects().length === 0) return;
+    event.preventDefault();
+    dropdown.open = false;
+    trigger.focus();
+  });
+
+  panel.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.target instanceof Element && event.target.closest('a[href]')) dropdown.open = false;
+  });
+}
+
 for (const trigger of document.querySelectorAll<HTMLAnchorElement>('a[data-dialog]')) {
   const dialog = document.getElementById(trigger.dataset.dialog ?? '');
   if (!(dialog instanceof HTMLDialogElement) || typeof dialog.showModal !== 'function') continue;
