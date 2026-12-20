@@ -8,7 +8,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 1rem/1.65 var(--body);
+  font: 400 var(--body-size)/1.6 var(--body);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -22,6 +22,12 @@ h1, h2, h3, h4, .display {
   font-weight: 400;
   font-variant-numeric: lining-nums;
 }
+h1, h2, h3 { overflow-wrap: anywhere; }
+h1, h2 { letter-spacing: var(--heading-tracking); }
+h1 { font-size: var(--page-title-size); line-height: var(--page-title-leading); text-wrap: balance; }
+h2 { font-size: var(--section-title-size); line-height: var(--section-title-leading); }
+h3 { font-size: var(--subheading-size); line-height: 1.25; }
+small { font-size: var(--small); }
 .num { font-family: var(--body); font-variant-numeric: lining-nums; }
 .wrap { width: var(--page); margin-inline: auto; }
 section[id] { scroll-margin-top: 6.2rem; }

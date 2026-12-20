@@ -429,7 +429,7 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     assert.deepEqual(
       data.channels.map((c) => [c.order, c.id, c.url]),
       [
-        [1, 'facebook', 'https://m.me/1172504779269989'],
+        [1, 'facebook', 'https://facebook.com/nekonailchuaboc'],
         [2, 'instagram', 'https://www.instagram.com/neko.nail_art'],
         [3, 'threads', 'https://www.threads.net/@neko.nail_art'],
       ],

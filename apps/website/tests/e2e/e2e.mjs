@@ -59,6 +59,7 @@ const COURSE_ROUTES = {
   ja: '/ja/nail-classes/',
 };
 const TIKTOK_URL = 'https://www.tiktok.com/@neko.nail';
+const FACEBOOK_URL = 'https://facebook.com/nekonailchuaboc';
 const SITE_ORIGIN = 'https://nekonail.vn';
 
 const ALL_ROUTES = [
@@ -76,7 +77,7 @@ const ALL_ROUTES = [
 ];
 
 const EXPECTED_CHANNELS = [
-  'https://m.me/1172504779269989',
+  FACEBOOK_URL,
   'https://www.instagram.com/neko.nail_art',
   'https://www.threads.net/@neko.nail_art',
 ];
@@ -188,6 +189,80 @@ async function main() {
   });
 
   try {
+    await runCheck('Brand update', 'Facebook, heading rhythm, footer and decorative cats across locales', async () => {
+      const context = await browser.newContext();
+      const issues = [];
+      try {
+        const page = await context.newPage();
+        page.on('pageerror', err => issues.push(err.message));
+        await page.addInitScript(() => {
+          window.cspViolations = [];
+          document.addEventListener('securitypolicyviolation', event => {
+            window.cspViolations.push(`${event.effectiveDirective}: ${event.blockedURI}`);
+          });
+        });
+
+        for (const route of ALL_ROUTES) {
+          for (const width of [320, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            const response = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+            assert.equal(response.status(), 200, route);
+            const where = `${route} @${width}px`;
+            const metrics = await page.evaluate(() => {
+              const facebookLinks = [...document.querySelectorAll('a[href]')].filter(link =>
+                /(^|\.)facebook\.com$|^m\.me$/.test(new URL(link.href).hostname)
+              );
+              const graph = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent)['@graph'];
+              const eyebrowPairs = [...document.querySelectorAll('.eyebrow + :is(h1, h2, h3)')];
+              const cats = [...document.querySelectorAll('.cat-mark')];
+              const h1 = getComputedStyle(document.querySelector('main h1'));
+              const body = getComputedStyle(document.body);
+              return {
+                facebook: facebookLinks.map(link => ({
+                  url: link.getAttribute('href'),
+                  safe: link.target !== '_blank' || (link.relList.contains('noopener') && link.relList.contains('noreferrer')),
+                })),
+                sameAs: graph.find(node => node['@type'] === 'NailSalon').sameAs.filter(url => url.includes('facebook.com')),
+                gaps: eyebrowPairs.map(heading => heading.getBoundingClientRect().top -
+                  heading.previousElementSibling.getBoundingClientRect().bottom),
+                galleryGap: document.querySelector('#gallery-title')?.previousElementSibling?.classList.contains('eyebrow'),
+                footerTxt: [...document.querySelectorAll('footer a')].some(link => new URL(link.href).pathname.endsWith('.txt')),
+                catSizes: cats.map(cat => cat.getBoundingClientRect().width),
+                catsDecorative: cats.every(cat => cat.getAttribute('aria-hidden') === 'true'),
+                bodySize: parseFloat(body.fontSize),
+                h1Size: parseFloat(h1.fontSize),
+                h1Leading: parseFloat(h1.lineHeight) / parseFloat(h1.fontSize),
+                h1Tracking: h1.letterSpacing,
+                locale: document.documentElement.lang,
+                cspViolations: window.cspViolations,
+              };
+            });
+            if (!metrics.facebook.length || metrics.facebook.some(link => link.url !== FACEBOOK_URL || !link.safe) ||
+              metrics.sameAs.length !== 1 || metrics.sameAs[0] !== FACEBOOK_URL) issues.push(`${where} Facebook URL or sameAs`);
+            const minGap = width < 768 ? 10 : 12;
+            if ((route === '/' && !metrics.galleryGap) || metrics.gaps.some(gap => gap < minGap - 0.1)) {
+              issues.push(`${where} eyebrow gaps: ${metrics.gaps.join(', ')}px`);
+            }
+            if (metrics.footerTxt) issues.push(`${where} .txt linked in footer`);
+            const expectedSizes = route === '/' ? [28, 22, 20] : [20];
+            if (!metrics.catsDecorative || String(metrics.catSizes) !== String(expectedSizes)) {
+              issues.push(`${where} decorative cat sizes: ${metrics.catSizes.join(', ')}px`);
+            }
+            if (metrics.bodySize < 16 || metrics.bodySize > 18 || metrics.h1Size > (route === '/' ? 80 : 64) ||
+              (['ko', 'ja'].includes(metrics.locale) && (metrics.h1Leading < 1.24 || metrics.h1Tracking !== 'normal'))) {
+              issues.push(`${where} heading or body typography`);
+            }
+            for (const violation of metrics.cspViolations) issues.push(`${where} ${violation}`);
+            if ((await response.text()).includes('\u2014')) issues.push(`${where} em dash`);
+          }
+        }
+        assert.equal(issues.length, 0, issues.join('\n'));
+        return `${ALL_ROUTES.length} routes at 320px and 1440px, all four locales`;
+      } finally {
+        await context.close();
+      }
+    });
+
     await runCheck('Localized courses', 'Static locale links, empty image slots, consulting channels and structured data', async () => {
       const context = await browser.newContext();
       try {

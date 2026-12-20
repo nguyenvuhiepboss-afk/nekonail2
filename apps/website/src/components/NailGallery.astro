@@ -3,6 +3,7 @@ import { Image } from 'astro:assets';
 import { GALLERY_FILTERS, GALLERY_LOOKS } from '../data/gallery';
 import { ROUTES } from '../data/routes';
 import { lookImages } from '../lib/images';
+import CatMark from './CatMark.astro';
 import FilterBar from './FilterBar.astro';
 const options = Object.entries(GALLERY_FILTERS).map(([value, label]) => ({ value, label: label.vi }));
 ---
@@ -10,7 +11,9 @@ const options = Object.entries(GALLERY_FILTERS).map(([value, label]) => ({ value
   <div class="section-head">
     <div>
       <p class="eyebrow">Thư viện mẫu thật</p>
-      <h2 class="section-title" id="gallery-title">Mẫu nail nhà Neko</h2>
+      <h2 class="section-title heading-with-cat" id="gallery-title">
+        Mẫu nail nhà <span>Neko <CatMark size={28} /></span>
+      </h2>
     </div>
     <FilterBar label="Lọc mẫu nail theo phong cách" options={options} />
   </div>

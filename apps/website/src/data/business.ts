@@ -1,6 +1,7 @@
 import { ROUTES, SITE_ORIGIN } from './routes';
 import type { BookingChannel, LocalizedText, SocialLink, StudioInfo } from './types';
 
+const facebookUrl = 'https://facebook.com/nekonailchuaboc';
 const instagramUrl = 'https://www.instagram.com/neko.nail_art';
 const tiktokHandle = '@neko.nail';
 const threadsUrl = 'https://www.threads.net/@neko.nail_art';
@@ -10,7 +11,7 @@ export const SOCIAL_LINKS: readonly SocialLink[] = [
     id: "facebook",
     label: "Facebook",
     handle: "facebook.com/nekonailchuaboc",
-    url: "https://web.facebook.com/nekonailchuaboc",
+    url: facebookUrl,
     iconAssetKey: "fb",
   },
   {
@@ -42,12 +43,12 @@ export const BOOKING_CHANNELS: readonly BookingChannel[] = [
     label: "Facebook",
     iconAssetKey: "fb",
     subtitle: {
-      vi: "Messenger ↗",
-      en: "Messenger ↗",
-      ko: "Messenger ↗",
-      ja: "Messenger ↗",
+      vi: "Trang tiệm ↗",
+      en: "Visit our page ↗",
+      ko: "페이지 보기 ↗",
+      ja: "ページを見る ↗",
     },
-    url: "https://m.me/1172504779269989",
+    url: facebookUrl,
     order: 1,
   },
   {

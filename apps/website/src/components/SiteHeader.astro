@@ -25,7 +25,9 @@ const labels = [uiCopy.looks, uiCopy.price, uiCopy.learn, uiCopy.blog, uiCopy.vi
     </nav>
     <div class="header-actions">
       <LocaleSwitcher locale={locale} pathname={pathname} />
-      <a class="btn btn-outline" href={`#${action}`} data-dialog={`${action}-dialog`}>{(coursePage ? uiCopy.askCourse : uiCopy.book)[locale]} <span aria-hidden="true">↗</span></a>
+      <a class="btn btn-outline" href={`#${action}`} data-dialog={`${action}-dialog`}>
+        <span>{(coursePage ? uiCopy.askCourse : uiCopy.book)[locale]} <span aria-hidden="true">↗</span></span>
+      </a>
     </div>
   </div>
 </header>

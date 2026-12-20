@@ -16,9 +16,29 @@
   --gutter: clamp(1.125rem, 4.65vw, 5rem);
   --page: min(100% - var(--gutter) * 2, 80rem);
   --section: clamp(3rem, 6vw, 5.4rem);
-  --small: clamp(.74rem, .7rem + .16vw, .84rem);
-  --hero-type: clamp(3.5rem, 7.6vw, 6.65rem);
-  --section-type: clamp(2.05rem, 4.3vw, 3.75rem);
+  --body-size: clamp(1rem, .96rem + .2vw, 1.125rem);
+  --small: .875rem;
+  --eyebrow-size: .8125rem;
+  --eyebrow-gap: .625rem;
+  --hero-size: clamp(2.75rem, 6vw, 5rem);
+  --page-title-size: clamp(2.5rem, 5vw, 4rem);
+  --section-title-size: clamp(2rem, 3.5vw, 3rem);
+  --subheading-size: clamp(1.375rem, 2vw, 1.625rem);
+  --hero-leading: 1.08;
+  --page-title-leading: 1.12;
+  --section-title-leading: 1.16;
+  --heading-tracking: -.025em;
   --touch: 2.75rem;
   --speed: 180ms;
+}
+
+html:is(:lang(ko), :lang(ja)) {
+  --hero-leading: 1.25;
+  --page-title-leading: 1.25;
+  --section-title-leading: 1.25;
+  --heading-tracking: normal;
+}
+
+@media (min-width: 48rem) {
+  :root { --eyebrow-gap: .75rem; }
 }
