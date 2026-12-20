@@ -5,10 +5,15 @@ import { ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
 import type { Locale } from '../data/types';
 import { uiCopy } from '../lib/ui-copy';
 import Breadcrumbs from './Breadcrumbs.astro';
+import CatMark from './CatMark.astro';
 import PriceTables from './PriceTables.astro';
 
 interface Props { locale: Locale; title: string; description: string; heading?: string; intro?: string }
 const { locale, title, description, heading = uiCopy.pricePageTitle[locale], intro = uiCopy.priceAnswer[locale] } = Astro.props;
+// Keep the Japanese title's final noun and particle together beside the icon.
+const headingEndIndex = locale === 'ja'
+  ? ([...new Intl.Segmenter(locale, { granularity: 'word' }).segment(heading)].at(-2)?.index ?? 0)
+  : heading.lastIndexOf(' ') + 1;
 const breadcrumbs = [
   { label: uiCopy.navHome[locale], href: ROUTES.home },
   { label: uiCopy.price[locale] },
@@ -24,7 +29,11 @@ const steps = [
     <Breadcrumbs locale={locale} items={breadcrumbs} />
     <header class="page-head">
       <p class="eyebrow">{uiCopy.eyebrow[locale]}</p>
-      <h1>{heading}</h1>
+      <h1>
+        {locale === 'vi' ? heading : (
+          <>{heading.slice(0, headingEndIndex)}<span class="hero-title-end">{heading.slice(headingEndIndex)}<CatMark size={24} /></span></>
+        )}
+      </h1>
       <p>{intro}</p>
       {locale !== 'vi' && <p>
         {uiCopy.hours[locale]} · {STUDIO_INFO.hoursDisplay} ·
