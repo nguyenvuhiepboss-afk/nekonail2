@@ -80,8 +80,8 @@ flowchart LR
 - `site: 'https://nekonail.vn'`
 - `output: 'static'`
 - `build: { format: 'directory' }` (xuất `/<route>/index.html` và `404.astro` -> `dist/404.html` để Cloudflare Pages trả HTTP 404 thật)
-- `trailingSlash: 'always'` (khớp đặc tả slug ASCII có `/` cuối; riêng `/privacy-policy` và `/terms-of-service` xử lý redirect 1 bước trong `public/_redirects`).
-- Lưu ý: nếu thêm `src/pages/privacy-policy.astro` hoặc `.html` redirect, kiểm chứng không tạo vòng lặp redirect trên Cloudflare Pages (`308`/`301` 1 bước từ `/privacy-policy.html` -> `/privacy-policy/`).
+- `trailingSlash: 'always'` (khớp đặc tả slug ASCII có `/` cuối).
+- Quyết định bỏ `public/_redirects` tạm thời: vì chưa có nội dung chính sách được duyệt để tạo `/privacy-policy/` và `/terms-of-service/`, không giữ rule `308` trỏ vào trang `404`; các đường dẫn cũ trả HTTP `404` kèm `noindex`. Khi có trang chính sách thật (hoặc trước khi cắt DNS nếu cần tương thích URL cũ), bổ sung trang đích kèm redirect 1 bước `/privacy-policy.html -> /privacy-policy/`.
 
 ## 3. Sơ đồ route VI / EN / KO / JA và ma trận `hreflang`
 
@@ -99,7 +99,7 @@ Nguồn dữ liệu định tuyến duy nhất: `apps/website/src/data/routes.ts
 | `/cam-nang/` | `vi` | Danh sách Blog lọc 4 nhóm (`Tất cả / Mẫu nail / Chăm sóc móng / Học nail`), chỉ hiện bài `published` | Không gắn giả | `https://nekonail.vn/cam-nang/` |
 | `/cam-nang/<slug>/` | `vi` | Chi tiết bài cẩm nang (`status: published`) kèm `BlogPosting` JSON-LD | Không gắn giả | `https://nekonail.vn/cam-nang/<slug>/` |
 | `/404.html` (`404.astro`) | `vi` | Trang 404 trả HTTP 404 thật | `noindex` | Không đưa vào sitemap |
-| `/privacy-policy`, `/terms-of-service` | `vi` | Trang chính sách tương thích (giữ redirect 1 bước từ `.html` trong `public/_redirects`) | Không | Kiểm tra theo chính sách hiện hành |
+| `/privacy-policy`, `/terms-of-service` | `vi` | Tạm bỏ (`public/_redirects` đã xóa để tránh `308 -> 404`); URL cũ trả `404` + `noindex` cho tới khi bổ sung trang chính sách thật | Không | Chờ nội dung được duyệt |
 
 ### Quy tắc `hreflang` hai chiều và `LocaleSwitcher`
 

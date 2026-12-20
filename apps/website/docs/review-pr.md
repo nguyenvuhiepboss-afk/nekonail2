@@ -1,56 +1,52 @@
-# Review trước PR và bản nháp mô tả PR
+# Review trước Draft PR, website Neko Nail bản 1
 
-Nhánh local: `javis/79008f91`, tách từ `origin/main` tại `eceeb06`. Chưa push, chưa tạo PR, chưa deploy.
+Nhánh làm việc: `javis/trien-khai-website-neko-nail-theo-79008f`, PR #5 đã mở trên `nguyenvuhiepboss-afk/nekonail2`. Phạm vi thay đổi so với `origin/main` chỉ nằm trong `apps/website/`; `apps/admin/` nguyên trạng. Repo chưa có CI cho commit hiện tại.
 
-## Phát hiện theo mức nghiêm trọng
+## Kết quả vá hai lỗi chặn
 
-### HIGH: Hai tool MCP bài viết không có dữ liệu trên bản build
-
-Vị trí: `functions/_mcp/articles.ts:64-65`, `functions/_mcp/tools.ts:587`.
-
-Đoạn liên quan: `env.ASSETS.fetch(new URL('/data/articles.json', requestUrl))`. Build hoàn tất 12 trang nhưng không tạo `dist/data/articles.json`. Với bản phát hành hiện tại, `list_articles` trả `snapshotAvailable: false`, còn `get_article` trả `SNAPSHOT_UNAVAILABLE`, dù ba bài đã xuất hiện trong website. Bộ test MCP dùng snapshot giả nên không phát hiện thiếu tệp thật. Cần sinh snapshot từ Content Collections trong build, chỉ gồm bài `status: published`, và kiểm tra hai tool trên artifact build.
-
-### MEDIUM: Redirect chính sách trỏ đến trang không tồn tại
-
-Vị trí: `public/_redirects:4-5`.
-
-`/privacy-policy.html` chuyển sang `/privacy-policy`, `/terms-of-service.html` chuyển sang `/terms-of-service`, nhưng bản build không có hai trang đích. Người mở URL cũ nhận 404 sau redirect. Cần xác nhận trang đích hợp lệ hoặc bổ sung trang chính sách từ nội dung được duyệt. Dùng URL đích có dấu `/` cuối nếu đó là route dạng thư mục để giữ đúng một bước.
-
-### LOW: Dấu gạch ngang dài và giờ cũ còn trong cây nguồn
-
-Vị trí tiêu biểu: `src/data/business.ts:89`, `src/components/Hero.astro:23`, `docs/architecture.md:23`.
-
-`hoursDisplay` dùng dấu en dash nên văn bản hiển thị vẫn chứa gạch ngang dài; nhiều bản dịch và chú thích cũng dùng dấu này. Tài liệu kiến trúc còn nhắc `09:00 - 20:30` như mô tả lỗi cũ. Nội dung vận hành hiện tại dùng giờ 09:00-19:30, nhưng yêu cầu không còn giờ cũ và gạch ngang dài trên cây nguồn chưa đạt. Đổi dấu trong nội dung hiển thị sang gạch nối ngắn và cập nhật ghi chú cũ.
+- `/data/articles.json` được sinh khi build từ Content Collections, chỉ gồm bài `status: published`. Ba bài published hiện có trong artifact. `list_articles` và `get_article` đã PASS khi gọi `/mcp` trên Wrangler Pages dev với `dist/` thật.
+- Đã xóa `public/_redirects` vì chưa có hai trang chính sách được duyệt. `/privacy-policy.html` và `/terms-of-service.html` trả HTTP 404 kèm `noindex`, không còn chuyển hướng tới trang chết. Trước khi cắt DNS, kiểm tra các URL cũ đã được index chưa; nếu có, cần tạo trang chính sách thật và redirect tới trang hợp lệ.
 
 ## Kiểm chứng
 
-- `git status`, `git diff --staged`, `git diff`, danh sách file mới: chỉ có thay đổi trong `apps/website/`; `apps/admin/` nguyên trạng.
-- `npm run build`: đạt, 12 trang HTML. `npm run check`: 0 lỗi, 0 cảnh báo, 0 gợi ý. `git diff --check`: đạt.
-- `node --test apps/website/functions/_mcp/mcp.test.mjs`: 16/16 đạt.
-- Báo cáo hiệu năng: `docs/performance.md`, CSS gzip 4.409 B, HTML trang chủ gzip 7.296 B, chưa đo Core Web Vitals thực địa.
-- Báo cáo bảo mật: `docs/security-audit.md`, không có phát hiện Critical/High; còn các mục Medium và Low được ghi tại đó.
-- UI/UX: đối chiếu tĩnh đã báo đạt theo tin nhóm #4102, chưa có ảnh chụp xác nhận giao diện thực tế.
-- E2E: đồng đội đang thực hiện; chưa có báo cáo cuối trong worktree tại thời điểm review.
-- Không có tệp xác minh TikTok tự tạo. Trang học và bài blog ghi rõ học phí, lịch lớp chờ xác nhận. Trang liên hệ ghi rõ ảnh mặt tiền là hình minh họa.
-- Tệp gốc `operations/` và `exports/` không hiện diện trong worktree. Đối chiếu dựa trên nội dung đặc tả được cung cấp trong việc nhóm và các báo cáo của thành viên.
+- `npm run check`: PASS, 51 file, 0 lỗi, 0 cảnh báo, 0 gợi ý.
+- `npm run build`: PASS, 12 trang HTML, sitemap và `dist/data/articles.json`. Snapshot không chứa bài draft/review hoặc trường `status`; `dist/_redirects` không tồn tại.
+- CSP: hai SHA-256 trong `public/_headers` khớp toàn bộ inline script không phải JSON-LD trong `dist/**/*.html`; không dùng `unsafe-inline`.
+- `node --test functions/_mcp/mcp.test.mjs`: 16/16 PASS.
+- E2E live trên Playwright và Wrangler Pages dev: 12/12 PASS, gồm `list_articles`, `get_article`, 404 của URL chính sách cũ. Chi tiết ở `docs/e2e-report.md`.
 
 ## Review Summary
 
 | Severity | Count | Status |
 |----------|-------|--------|
 | CRITICAL | 0 | pass |
-| HIGH | 1 | warn |
-| MEDIUM | 1 | info |
-| LOW | 1 | note |
+| HIGH | 0 | pass |
+| MEDIUM | 0 | pass |
+| LOW | 0 | pass |
 
-Verdict: WARNING. Cần sửa lỗi HIGH trước khi xin duyệt PR.
+Verdict: APPROVE cho bản vá hiện tại. Chưa có CI trên repository; PR #5 hiện ở trạng thái Ready và cần chuyển sang Draft cho tới khi hoàn tất các mục nghiệm thu bên dưới.
+
+## Mục kỹ thuật còn mở
+
+- `HERO_LOOK.alt.vi` trong `src/data/gallery.ts` cần đối chiếu với ảnh hero thực tế.
+- Chưa có `package-lock.json`; cần chốt lockfile để bản cài đặt có thể tái lập.
+- Chưa có ảnh chụp nghiệm thu UI/UX và số đo LCP, CLS, INP, pin Maps trên bản deploy.
+- Rate limit của `/mcp` dùng bộ nhớ trong tiến trình; cần cấu hình WAF production.
+- Nếu sửa `src/scripts/site.ts` hoặc `src/components/FilterBar.astro`, tính lại hash CSP trong `public/_headers` và đối chiếu `dist/`.
+- Siết schema dữ liệu course, note và social theo các điểm trong `docs/security-audit.md`.
+
+## Chờ chủ tiệm cung cấp hoặc xác nhận
+
+- Tệp xác minh TikTok gốc.
+- Ba ảnh lớp học thật và một ảnh biển hiệu hoặc mặt tiền thật.
+- Học phí, số buổi, sĩ số và lịch khai giảng chính thức.
+- Xác nhận nhãn `Phổ biến` ở hai dòng giá.
+- Rà bản địa cho EN, KO và JA.
 
 ## Bản nháp mô tả PR
 
 Tiêu đề: Triển khai website Neko Nail bản 1 trong `apps/website/`
 
-Tóm tắt: Chuyển website Astro tĩnh sang giao diện Neko Nail theo đặc tả ngày 20/12/2026, thêm các trang dịch vụ, học nail, liên hệ, blog, ba landing page quốc tế, sitemap và dữ liệu SEO/GEO. Thêm Remote MCP Server với bảy tool đọc công khai và hai tool quản trị có Bearer token. Giữ nguyên `apps/admin/`.
+Triển khai website Astro tĩnh theo đặc tả ngày 20/12/2026, gồm trang dịch vụ, học nail, liên hệ, blog, ba landing page quốc tế, sitemap, dữ liệu SEO/GEO và Remote MCP Server. Bản vá bổ sung snapshot bài published cho MCP và bỏ redirect chính sách tới route chưa tồn tại. `apps/admin/` không thay đổi.
 
-Kiểm thử: build 12 trang, Astro check sạch, MCP test 16/16. Bổ sung kết quả E2E, ảnh chụp UI, kiểm tra redirect và MCP trên artifact sau khi sửa các phát hiện ở trên.
-
-Dữ liệu chờ chủ tiệm cung cấp: ba ảnh lớp học thật, ảnh biển hiệu/mặt tiền thật, học phí và lịch học chính thức, nội dung tệp xác minh TikTok từ nguồn gốc. Chưa đưa các dữ liệu này lên website như thông tin đã xác nhận.
+Kiểm chứng: Astro check và build PASS; MCP unit test 16/16; E2E live 12/12; CSP hash khớp artifact. Các mục kỹ thuật và dữ liệu chờ chủ tiệm được ghi ở trên.
