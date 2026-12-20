@@ -13,15 +13,22 @@ const hrefs: Partial<Record<(typeof NAV_ITEMS)[number]['key'], string>> = {
   'hoc-nail': COURSE_LOCALE_ROUTES[locale],
 };
 const labels = [uiCopy.looks, uiCopy.price, uiCopy.learn, uiCopy.blog, uiCopy.visit];
+const navLinks = NAV_ITEMS.map((item, index) => ({
+  href: hrefs[item.key] ?? item.href,
+  label: labels[index][locale],
+}));
 ---
 <header class="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="/"><img src={logo.src} width={logo.width} height={logo.height} alt="Neko Nail" /></a>
-    <nav aria-label={uiCopy.nav[locale]} class="site-nav">
-      {NAV_ITEMS.map((item, index) => {
-        const href = hrefs[item.key] ?? item.href;
-        return <a href={href} aria-current={pathname === href ? 'page' : undefined}>{labels[index][locale]}</a>;
-      })}
+    <details class="header-dropdown mobile-nav" name="header-dropdown">
+      <summary class="btn btn-outline dropdown-trigger" aria-controls="mobile-navigation">{uiCopy.menu[locale]}</summary>
+      <nav id="mobile-navigation" aria-label={uiCopy.nav[locale]} class="site-nav dropdown-panel">
+        {navLinks.map(({ href, label }) => <a href={href} aria-current={pathname === href ? 'page' : undefined}>{label}</a>)}
+      </nav>
+    </details>
+    <nav aria-label={uiCopy.nav[locale]} class="site-nav desktop-nav">
+      {navLinks.map(({ href, label }) => <a href={href} aria-current={pathname === href ? 'page' : undefined}>{label}</a>)}
     </nav>
     <div class="header-actions">
       <LocaleSwitcher locale={locale} pathname={pathname} />
