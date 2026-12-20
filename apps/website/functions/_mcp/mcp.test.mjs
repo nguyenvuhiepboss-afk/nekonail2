@@ -355,6 +355,33 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     );
     assert.equal(traversal.body.result.isError, true);
 
+    // Empty snapshot (0 published articles): valid empty list and NOT_FOUND (not SNAPSHOT_UNAVAILABLE).
+    const emptyEnv = {
+      ASSETS: createMockAssets({ generatedAt: '2026-12-20T00:00:00.000Z', articles: [] }),
+    };
+    const emptyList = await callRpc(
+      { jsonrpc: '2.0', id: 181, method: 'tools/call', params: { name: 'list_articles' } },
+      emptyEnv,
+    );
+    assert.equal(emptyList.body.result.isError, undefined);
+    const emptyListData = parseToolPayload(emptyList);
+    assert.equal(emptyListData.snapshotAvailable, true);
+    assert.equal(emptyListData.generatedAt, '2026-12-20T00:00:00.000Z');
+    assert.equal(emptyListData.totalArticles, 0);
+    assert.deepEqual(emptyListData.articles, []);
+
+    const emptyGet = await callRpc(
+      {
+        jsonrpc: '2.0',
+        id: 182,
+        method: 'tools/call',
+        params: { name: 'get_article', arguments: { slug: 'bai-nhap-bi-mat' } },
+      },
+      emptyEnv,
+    );
+    assert.equal(emptyGet.body.result.isError, true);
+    assert.equal(parseToolPayload(emptyGet).error.code, 'NOT_FOUND');
+
     // Graceful behavior when snapshot is not yet generated.
     const noSnap = await callRpc(
       { jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'list_articles' } },
@@ -363,6 +390,18 @@ describe('Neko Nail Remote MCP Server (/mcp)', () => {
     const noSnapData = parseToolPayload(noSnap);
     assert.equal(noSnapData.snapshotAvailable, false);
     assert.equal(noSnapData.totalArticles, 0);
+
+    const noSnapGet = await callRpc(
+      {
+        jsonrpc: '2.0',
+        id: 183,
+        method: 'tools/call',
+        params: { name: 'get_article', arguments: { slug: 'mot-bo-mong-mot-cau-chuyen' } },
+      },
+      { ASSETS: createMockAssets(undefined) },
+    );
+    assert.equal(noSnapGet.body.result.isError, true);
+    assert.equal(parseToolPayload(noSnapGet).error.code, 'SNAPSHOT_UNAVAILABLE');
   });
 
   it('get_course_overview reports pending fields honestly without inventing tuition', async () => {

@@ -327,25 +327,16 @@ async function main() {
       return 'Home, pricing (17 HTML rows), booking fallback (3 channels), EN/KO/JA, courses, contact, blog navigation all verified with JS disabled';
     });
 
-    // 3. HTTP 404 & Redirects
-    await runCheck('3. HTTP 404 & Redirects', 'Non-existent paths return real HTTP 404 with noindex; /privacy-policy.html & /terms-of-service.html redirect 1-hop 308', async () => {
-      for (const badPath of ['/khong-ton-tai/', '/en/missing-page-404']) {
-        const res = await fetch(`${baseUrl}${badPath}`);
+    // 3. HTTP 404 (including removed legacy policy paths)
+    await runCheck('3. HTTP 404 & Noindex', 'Non-existent paths and removed legacy policy URLs return real HTTP 404 with noindex (no broken 308 redirect)', async () => {
+      for (const badPath of ['/khong-ton-tai/', '/en/missing-page-404', '/privacy-policy.html', '/terms-of-service.html']) {
+        const res = await fetch(`${baseUrl}${badPath}`, { redirect: 'manual' });
         assert.equal(res.status, 404, `Expected 404 for ${badPath}, got ${res.status}`);
         const html = await res.text();
         assert.match(html, /name="robots"\s+content="noindex"/, `404 page missing noindex for ${badPath}`);
       }
 
-      for (const [oldPath, expectedLoc] of [
-        ['/privacy-policy.html', '/privacy-policy'],
-        ['/terms-of-service.html', '/terms-of-service'],
-      ]) {
-        const res = await fetch(`${baseUrl}${oldPath}`, { redirect: 'manual' });
-        assert.equal(res.status, 308, `Expected 308 for ${oldPath}, got ${res.status}`);
-        assert.equal(res.headers.get('location'), expectedLoc, `Redirect location mismatch for ${oldPath}`);
-      }
-
-      return 'HTTP 404 verified on missing routes; 308 1-hop redirects verified for privacy-policy.html and terms-of-service.html';
+      return 'HTTP 404 with noindex verified on missing routes and legacy /privacy-policy.html, /terms-of-service.html';
     });
 
     // 4. Accessibility with axe-core
@@ -487,7 +478,9 @@ async function main() {
       await copyBtn.waitFor();
       assert.equal(await copyBtn.isVisible(), true, 'Copy address button should be visible');
       await copyBtn.click();
-      const statusText = (await page.locator('[data-copy-status]').textContent())?.trim();
+      const copyStatus = page.locator('[data-copy-status]:not([hidden])');
+      await copyStatus.waitFor();
+      const statusText = (await copyStatus.textContent())?.trim();
       assert.equal(statusText, 'Đã sao chép địa chỉ.');
       const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
       assert.equal(clipboardText, '11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội');
@@ -705,9 +698,15 @@ async function main() {
       });
       const listBody = await listRes.json();
       assert.equal(listRes.status, 200);
+      assert.notEqual(listBody.result?.isError, true, 'list_articles returned isError=true');
       const articlesData = listBody.result.structuredContent;
       assert.equal(articlesData.snapshotAvailable, true, `snapshotAvailable=false (dist/data/articles.json missing in build output; returned ${articlesData.totalArticles} articles)`);
       assert.ok(articlesData.totalArticles >= 3, `Expected >= 3 published articles, got ${articlesData.totalArticles}`);
+      for (const art of articlesData.articles ?? []) {
+        if ('status' in art) {
+          assert.equal(art.status, 'published', `Unexpected non-published article status for ${art.slug}`);
+        }
+      }
 
       const getRes = await callMcp(baseUrl, {
         jsonrpc: '2.0',
@@ -716,8 +715,12 @@ async function main() {
         params: { name: 'get_article', arguments: { slug: 'hoc-nail-tu-so-0' } },
       });
       const getBody = await getRes.json();
-      assert.equal(getBody.result.isError, false, 'get_article failed for hoc-nail-tu-so-0');
-      return `snapshotAvailable=true, ${articlesData.total} published articles returned`;
+      assert.equal(getRes.status, 200);
+      assert.notEqual(getBody.result?.isError, true, 'get_article failed for hoc-nail-tu-so-0');
+      const articleDetail = getBody.result.structuredContent;
+      assert.equal(articleDetail?.slug, 'hoc-nail-tu-so-0', `Unexpected slug: ${articleDetail?.slug}`);
+      assert.ok(typeof articleDetail?.body === 'string' && articleDetail.body.length > 0, 'get_article returned empty body');
+      return `snapshotAvailable=true, ${articlesData.totalArticles} published articles returned`;
     });
 
     await runCheck('7d. /mcp Rate Limiting (HTTP 429 + Retry-After) and fail-closed 503 when MCP_ADMIN_TOKEN unset', 'Enforces 429 on read/write buckets and 503 when token is unset', async () => {
