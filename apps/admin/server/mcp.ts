@@ -877,9 +877,12 @@ async function handleToolCall(
         const from = optionalDate(rawArgs.from, 'from');
         const to = optionalDate(rawArgs.to, 'to');
         if (from && to && from > to) rejectField('to');
-        const status = rawArgs.status === undefined ? undefined : String(rawArgs.status);
-        if (status !== undefined && (typeof rawArgs.status !== 'string' || !BILL_STATUSES.has(status))) {
-          rejectField('status');
+        let status: 'all' | 'pending' | 'approved' | undefined;
+        if (rawArgs.status !== undefined) {
+          if (typeof rawArgs.status !== 'string' || !BILL_STATUSES.has(rawArgs.status)) {
+            rejectField('status');
+          }
+          status = rawArgs.status as 'all' | 'pending' | 'approved';
         }
         const staffId = optionalId(rawArgs.staffId, 'staffId');
         const limit = optionalLimit(rawArgs.limit);
@@ -887,7 +890,7 @@ async function handleToolCall(
         const page = await repository.listBills({
           from,
           to,
-          status: status as 'all' | 'pending' | 'approved' | undefined,
+          status,
           staffId,
           limit,
           cursor,
@@ -1162,7 +1165,7 @@ export async function handleMcpRequest(
     }
     const appEnv: McpEnvName = options.env;
 
-    if (url.search !== '') {
+    if (request.url.includes('?')) {
       logFailure('warn', { code: 'INVALID_REQUEST', httpStatus: 400, requestId, reasonCode: 'query_string_forbidden' });
       return rpcError(400, null, -32600, 'Query string is not allowed on /mcp.', requestId);
     }
@@ -1227,15 +1230,9 @@ export async function handleMcpRequest(
         || tokenRow.revokedAt !== null
         || tokenRow.expiresAt <= nowSeconds
         || tokenRow.role !== 'admin'
-        || tokenRow.isActive !== 1) {
+        || tokenRow.isActive !== 1
+        || tokenRow.isServiceAccount !== 1) {
       return failAuth('token_rejected');
-    }
-
-    if (tokenRow.lastUsedAt === null || tokenRow.lastUsedAt <= nowSeconds - LAST_USED_THROTTLE_SECONDS) {
-      await db.prepare(`
-        UPDATE mcp_tokens SET last_used_at = ?
-        WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)
-      `).bind(nowSeconds, tokenRow.id, nowSeconds - LAST_USED_THROTTLE_SECONDS).all();
     }
 
     const auth: AuthContext = {
@@ -1308,6 +1305,13 @@ export async function handleMcpRequest(
       return httpError(429, 'RATE_LIMITED', 'Có quá nhiều yêu cầu MCP.', requestId, {
         'Retry-After': String(retryAfter),
       });
+    }
+
+    if (tokenRow.lastUsedAt === null || tokenRow.lastUsedAt <= nowSeconds - LAST_USED_THROTTLE_SECONDS) {
+      await db.prepare(`
+        UPDATE mcp_tokens SET last_used_at = ?
+        WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)
+      `).bind(nowSeconds, tokenRow.id, nowSeconds - LAST_USED_THROTTLE_SECONDS).all();
     }
 
     if (isNotification) {

@@ -2,7 +2,7 @@
 
 Ngày 19/12/2026 UTC. [URL theo nhánh](https://admin-password-preview.nekonail-admin.pages.dev) · [URL deployment](https://5aaf7423.nekonail-admin.pages.dev). Pages báo deployment `5aaf7423-ea1a-4f12-b1df-a0beff94a1dd` thành công lúc 23:24:15 UTC, môi trường `preview`, snapshot worktree trên HEAD `a356c22508fdadc1635c8e85e4916442d470da04` với `commit_dirty=true`. Deployment `0dc5d213-f3f9-40b9-97e8-ad5142a175ca` thuộc nhánh V2 trước đó.
 
-Chỉ cấu hình `nodejs_compat` cho Preview. Xác nhận deployment dùng `DB=9c545525-5f8a-4d6a-a7d4-4072e79e134e` và Pages Functions fail closed. D1 Preview đã áp dụng migration `0004_admin_password_auth.sql` sau khi lấy bookmark `00000002-00000000-00005146-dc6c18288d6ab6c05892eb3b91fb2592`. Kiểm tra khóa ngoại rỗng. Cấu hình Pages Production đối chiếu bằng API giữ nguyên, chưa có deployment Production hay tên miền Admin riêng. Website chính trả HTTPS 200.
+Cấu hình `compatibility_flags` hiện tại cho Preview gồm `nodejs_compat` và `fetch_redirect_error` (bổ sung đồng bộ với `wrangler.local.jsonc` để hỗ trợ `fetch(..., { redirect: 'error' })` khi `compatibility_date < 2026-12-22`; tại thời điểm nghiệm thu 19/12/2026 ban đầu chỉ bật `nodejs_compat`). Xác nhận deployment dùng `DB=9c545525-5f8a-4d6a-a7d4-4072e79e134e` và Pages Functions fail closed. D1 Preview đã áp dụng migration `0004_admin_password_auth.sql` sau khi lấy bookmark `00000002-00000000-00005146-dc6c18288d6ab6c05892eb3b91fb2592`. Kiểm tra khóa ngoại rỗng. Cấu hình Pages Production đối chiếu bằng API giữ nguyên, chưa có deployment Production hay tên miền Admin riêng. Website chính trả HTTPS 200.
 
 ## Bằng chứng kiểm thử
 

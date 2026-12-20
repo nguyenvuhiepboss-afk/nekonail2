@@ -681,3 +681,106 @@ test('oversized MCP response (>128 KB) returns PAYLOAD_TOO_LARGE without partial
   assert.equal(res.json.result.isError, true);
   assert.equal(res.json.result.structuredContent.code, 'PAYLOAD_TOO_LARGE');
 });
+
+test('hardening regressions: service account enforcement, trigger 0006, /mcp?, deferred last_used_at, and non-string status', async (t) => {
+  const { sqlite, seedToken, mcp } = setupMcp(t);
+  assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(), []);
+
+  // 1. Medium: Token bound to human admin (is_service_account = 0) must be rejected with 401.
+  const humanToken = seedToken({ userId: 'u0' });
+  const humanRes = await mcp({ jsonrpc: '2.0', id: 1, method: 'ping' }, { token: humanToken.rawToken });
+  assert.equal(humanRes.status, 401);
+  assert.equal(humanRes.json.error.code, 'UNAUTHENTICATED');
+  assert.equal(
+    sqlite.prepare('SELECT last_used_at FROM mcp_tokens WHERE id = ?').get(humanToken.id).last_used_at,
+    null,
+  );
+
+  // 2. Medium: Trigger 0006 revokes active tokens when is_service_account changes (1->0 and 0->1), plus role/is_active.
+  sqlite.exec(`
+    INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account)
+    VALUES ('svc-demote', 'Demote Test', 'svc-demote@service.invalid', 'admin', 1, 1);
+    INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account)
+    VALUES ('svc-role', 'Role Test', 'svc-role@service.invalid', 'admin', 1, 1);
+    INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account)
+    VALUES ('svc-lock', 'Lock Test', 'svc-lock@service.invalid', 'admin', 1, 1);
+    INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account)
+    VALUES ('usr-promote', 'Promote Test', 'usr-promote@example.invalid', 'admin', 1, 0);
+  `);
+  const demoteToken = seedToken({ userId: 'svc-demote' });
+  const roleToken = seedToken({ userId: 'svc-role' });
+  const lockToken = seedToken({ userId: 'svc-lock' });
+  const promoteToken = seedToken({ userId: 'usr-promote' });
+
+  sqlite.exec("UPDATE users SET is_service_account = 0 WHERE id = 'svc-demote'");
+  assert.ok(sqlite.prepare('SELECT revoked_at FROM mcp_tokens WHERE id = ?').get(demoteToken.id).revoked_at > 0);
+  const demoteRes = await mcp({ jsonrpc: '2.0', id: 2, method: 'ping' }, { token: demoteToken.rawToken });
+  assert.equal(demoteRes.status, 401);
+
+  sqlite.exec("UPDATE users SET role = 'staff' WHERE id = 'svc-role'");
+  assert.ok(sqlite.prepare('SELECT revoked_at FROM mcp_tokens WHERE id = ?').get(roleToken.id).revoked_at > 0);
+
+  sqlite.exec("UPDATE users SET is_active = 0 WHERE id = 'svc-lock'");
+  assert.ok(sqlite.prepare('SELECT revoked_at FROM mcp_tokens WHERE id = ?').get(lockToken.id).revoked_at > 0);
+
+  sqlite.exec("UPDATE users SET is_service_account = 1 WHERE id = 'usr-promote'");
+  assert.ok(sqlite.prepare('SELECT revoked_at FROM mcp_tokens WHERE id = ?').get(promoteToken.id).revoked_at > 0);
+
+  // 3. Low: Empty trailing '?' on /mcp? must be rejected with 400 / -32600.
+  const validToken = seedToken();
+  const emptyQs = await mcp({ jsonrpc: '2.0', id: 3, method: 'ping' }, {
+    token: validToken.rawToken, path: '/mcp?',
+  });
+  assert.equal(emptyQs.status, 400);
+  assert.equal(emptyQs.json.error.code, -32600);
+
+  // 4. Low: last_used_at must not update on parse error, invalid envelope, or 429 rate limit.
+  const parseFail = await mcp(undefined, { token: validToken.rawToken, rawBody: '{broken' });
+  assert.equal(parseFail.status, 400);
+  assert.equal(parseFail.json.error.code, -32700);
+  assert.equal(
+    sqlite.prepare('SELECT last_used_at FROM mcp_tokens WHERE id = ?').get(validToken.id).last_used_at,
+    null,
+  );
+
+  const batchFail = await mcp([{ jsonrpc: '2.0', id: 4, method: 'ping' }], { token: validToken.rawToken });
+  assert.equal(batchFail.status, 400);
+  assert.equal(batchFail.json.error.code, -32600);
+  assert.equal(
+    sqlite.prepare('SELECT last_used_at FROM mcp_tokens WHERE id = ?').get(validToken.id).last_used_at,
+    null,
+  );
+
+  // Exhaust 60/min read quota, backdate last_used_at past throttle window, verify 61st (429) does not update it.
+  const rlToken = seedToken();
+  for (let i = 0; i < 60; i++) {
+    const ok = await mcp({ jsonrpc: '2.0', id: 100 + i, method: 'ping' }, { token: rlToken.rawToken });
+    assert.equal(ok.status, 200);
+  }
+  const staleTs = baseNowSeconds - 600;
+  sqlite.prepare('UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?').run(staleTs, rlToken.id);
+  const limited = await mcp({ jsonrpc: '2.0', id: 161, method: 'ping' }, { token: rlToken.rawToken });
+  assert.equal(limited.status, 429);
+  assert.equal(
+    sqlite.prepare('SELECT last_used_at FROM mcp_tokens WHERE id = ?').get(rlToken.id).last_used_at,
+    staleTs,
+  );
+
+  // 5. Low: crm_list_bills rejects non-string status with VALIDATION (never 503 via String coercion).
+  for (const badStatus of [{ toString: 'not-a-fn' }, 123, ['pending'], true, null]) {
+    const res = await mcp({
+      jsonrpc: '2.0', id: 200, method: 'tools/call',
+      params: { name: 'crm_list_bills', arguments: { status: badStatus } },
+    }, { token: validToken.rawToken });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.result.isError, true);
+    assert.equal(res.json.result.structuredContent.code, 'VALIDATION');
+    assert.ok(res.json.result.structuredContent.fields?.status);
+  }
+  const okBills = await mcp({
+    jsonrpc: '2.0', id: 201, method: 'tools/call',
+    params: { name: 'crm_list_bills', arguments: { status: 'pending' } },
+  }, { token: validToken.rawToken });
+  assert.equal(okBills.status, 200);
+  assert.equal(okBills.json.result.isError, false);
+});
