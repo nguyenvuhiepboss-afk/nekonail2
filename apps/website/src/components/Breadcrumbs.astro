@@ -1,0 +1,14 @@
+---
+import type { Locale } from '../data/types';
+
+interface Props { items: readonly { label: string; href?: string }[]; locale: Locale }
+const { items, locale } = Astro.props;
+const label = { vi: 'Vị trí trang', en: 'Breadcrumb', ko: '현재 위치', ja: 'パンくずリスト' };
+---
+<nav class="breadcrumbs" aria-label={label[locale]}>
+  <ol>
+    {items.map(item => <li>
+      {item.href ? <a href={item.href}>{item.label}</a> : <span aria-current="page">{item.label}</span>}
+    </li>)}
+  </ol>
+</nav>

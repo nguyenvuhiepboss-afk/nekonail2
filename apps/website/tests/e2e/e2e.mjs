@@ -1,0 +1,806 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEBSITE_DIR = path.resolve(__dirname, '../..');
+const DIST_DIR = path.join(WEBSITE_DIR, 'dist');
+
+function resolveFirstExisting(candidates) {
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const PLAYWRIGHT_PATH = resolveFirstExisting([
+  process.env.PLAYWRIGHT_MODULE,
+  path.join(WEBSITE_DIR, 'node_modules/playwright'),
+  '/home/javis/.npm/_npx/9833c18b2d85bc59/node_modules/playwright',
+  '/home/javis/.npm/_npx/e41f203b7505f1fb/node_modules/playwright',
+  '/home/javis/.npm/_npx/705bc6b22212b352/node_modules/playwright',
+]);
+
+const CHROMIUM_EXECUTABLE = resolveFirstExisting([
+  process.env.CHROMIUM_PATH,
+  '/home/javis/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome',
+]);
+
+const WRANGLER_BIN = resolveFirstExisting([
+  process.env.WRANGLER_BIN,
+  path.join(WEBSITE_DIR, 'node_modules/.bin/wrangler'),
+  '/home/javis/.npm/_npx/51a813340f790e87/node_modules/.bin/wrangler',
+]);
+
+const AXE_PATH = resolveFirstExisting([
+  process.env.AXE_PATH,
+  path.join(WEBSITE_DIR, 'node_modules/axe-core/axe.min.js'),
+  '/tmp/neko-axe-79008f91.R1EGJt/package/axe.min.js',
+  '/tmp/neko-admin-tools.C26oJC/a11y/package/axe.min.js',
+]);
+
+if (!PLAYWRIGHT_PATH) throw new Error('Playwright module not found');
+if (!WRANGLER_BIN) throw new Error('Wrangler binary not found');
+if (!AXE_PATH) throw new Error('axe.min.js not found');
+
+const { chromium } = require(PLAYWRIGHT_PATH);
+
+const VIEWPORTS = [320, 390, 430, 768, 1440];
+const ALL_ROUTES = [
+  '/',
+  '/lam-nail-chua-boc/',
+  '/dao-tao-nail-ha-noi/',
+  '/lien-he/',
+  '/cam-nang/',
+  '/cam-nang/hoc-nail-tu-so-0/',
+  '/cam-nang/mot-bo-mong-mot-cau-chuyen/',
+  '/cam-nang/son-gel-va-phu-gel/',
+  '/en/hanoi-nail-salon/',
+  '/ko/hanoi-nail-salon/',
+  '/ja/hanoi-nail-salon/',
+];
+
+const EXPECTED_CHANNELS = [
+  'https://m.me/1172504779269989',
+  'https://www.instagram.com/neko.nail_art',
+  'https://www.threads.net/@neko.nail_art',
+];
+
+const results = [];
+
+function record(category, name, passed, details = '') {
+  results.push({ category, name, passed, details });
+  const tag = passed ? 'PASS' : 'FAIL';
+  console.log(`[${tag}] [${category}] ${name}${details ? ` -- ${details}` : ''}`);
+}
+
+async function runCheck(category, name, fn) {
+  try {
+    const details = await fn();
+    record(category, name, true, typeof details === 'string' ? details : '');
+  } catch (err) {
+    record(category, name, false, err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function startWrangler(port, bindings = {}) {
+  const args = [
+    'pages',
+    'dev',
+    DIST_DIR,
+    '--port',
+    String(port),
+    '--ip',
+    '127.0.0.1',
+    '--no-show-interactive-dev-session',
+  ];
+  for (const [k, v] of Object.entries(bindings)) {
+    args.push('--binding', `${k}=${v}`);
+  }
+  const proc = spawn(WRANGLER_BIN, args, {
+    cwd: WEBSITE_DIR,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let logs = '';
+  proc.stdout.on('data', chunk => {
+    logs += chunk.toString();
+  });
+  proc.stderr.on('data', chunk => {
+    logs += chunk.toString();
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      throw new Error(`Wrangler exited early (${proc.exitCode}): ${logs}`);
+    }
+    try {
+      const res = await fetch(`${baseUrl}/`);
+      if (res.ok) {
+        return {
+          baseUrl,
+          stop: async () => {
+            if (proc.exitCode === null) {
+              proc.kill('SIGTERM');
+              await new Promise(resolve => {
+                const timer = setTimeout(() => {
+                  if (proc.exitCode === null) proc.kill('SIGKILL');
+                  resolve();
+                }, 3000);
+                proc.once('exit', () => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+              });
+            }
+          },
+        };
+      }
+    } catch {
+      // Wait until server listens
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  proc.kill('SIGKILL');
+  throw new Error(`Wrangler timed out starting on port ${port}: ${logs}`);
+}
+
+async function callMcp(baseUrl, body, headers = {}) {
+  return fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...headers,
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+async function main() {
+  const adminToken = 'e2e-test-admin-token-0123456789abcdef';
+  const mainServer = await startWrangler(8791, {
+    MCP_ADMIN_TOKEN: adminToken,
+    MCP_RATE_LIMIT_READ: '200',
+    MCP_RATE_LIMIT_WRITE: '30',
+  });
+  const baseUrl = mainServer.baseUrl;
+
+  const browser = await chromium.launch({
+    headless: true,
+    ...(CHROMIUM_EXECUTABLE ? { executablePath: CHROMIUM_EXECUTABLE } : {}),
+  });
+
+  try {
+    // 1. Viewports 320/390/430/768/1440px for all routes
+    await runCheck('1. Viewports & Responsive', 'All 11 routes x 5 viewports: no horizontal overflow, mobile-cta < 48rem only, no broken images/errors', async () => {
+      const issues = [];
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+
+      for (const route of ALL_ROUTES) {
+        const consoleErrors = [];
+        const pageErrors = [];
+        const failedRequests = [];
+
+        const onConsole = msg => {
+          if (msg.type() === 'error') consoleErrors.push(msg.text());
+        };
+        const onPageError = err => pageErrors.push(err.message);
+        const onReqFailed = req => {
+          const url = req.url();
+          const errText = req.failure()?.errorText ?? '';
+          if (url.startsWith(baseUrl) && errText !== 'net::ERR_ABORTED') {
+            failedRequests.push(`${req.method()} ${url}: ${errText}`);
+          }
+        };
+
+        page.on('console', onConsole);
+        page.on('pageerror', onPageError);
+        page.on('requestfailed', onReqFailed);
+
+        for (const width of VIEWPORTS) {
+          await page.setViewportSize({ width, height: 900 });
+          const response = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+          if (!response || response.status() !== 200) {
+            issues.push(`${route} @${width}px HTTP ${response?.status()}`);
+            continue;
+          }
+          await page.evaluate(() => document.fonts.ready);
+
+          // Scroll each visible image into view so lazy images load, then verify naturalWidth > 0
+          await page.evaluate(async () => {
+            const visibleImgs = [...document.querySelectorAll('img')].filter(img => {
+              const rect = img.getBoundingClientRect();
+              return img.getClientRects().length > 0 && rect.width > 0 && rect.height > 0;
+            });
+            for (const img of visibleImgs) {
+              if (!img.complete || img.naturalWidth === 0) {
+                img.scrollIntoView({ behavior: 'instant', block: 'center' });
+                await new Promise(resolve => {
+                  if (img.complete && img.naturalWidth > 0) return resolve();
+                  img.addEventListener('load', resolve, { once: true });
+                  img.addEventListener('error', resolve, { once: true });
+                  setTimeout(resolve, 4000);
+                });
+              }
+            }
+            window.scrollTo(0, 0);
+          });
+
+          const metrics = await page.evaluate(() => {
+            const doc = document.documentElement;
+            const mobileCta = document.querySelector('.mobile-cta');
+            const ctaStyle = mobileCta ? getComputedStyle(mobileCta) : null;
+            const ctaRect = mobileCta ? mobileCta.getBoundingClientRect() : null;
+            const brokenImgs = [...document.querySelectorAll('img')]
+              .filter(img => {
+                const rect = img.getBoundingClientRect();
+                if (img.getClientRects().length === 0 || rect.width === 0 || rect.height === 0) return false;
+                return !img.complete || img.naturalWidth === 0;
+              })
+              .map(img => img.getAttribute('src'));
+
+            return {
+              scrollWidth: doc.scrollWidth,
+              clientWidth: doc.clientWidth,
+              hasMobileCta: Boolean(mobileCta),
+              ctaDisplay: ctaStyle?.display ?? null,
+              ctaHeight: ctaRect?.height ?? 0,
+              brokenImgs,
+            };
+          });
+
+          if (metrics.scrollWidth > metrics.clientWidth) {
+            issues.push(`${route} @${width}px overflow: scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth}`);
+          }
+          if (!metrics.hasMobileCta) {
+            issues.push(`${route} @${width}px missing .mobile-cta`);
+          } else if (width < 768) {
+            if (metrics.ctaDisplay === 'none' || metrics.ctaHeight <= 0) {
+              issues.push(`${route} @${width}px .mobile-cta should be visible (display=${metrics.ctaDisplay}, h=${metrics.ctaHeight})`);
+            }
+          } else {
+            if (metrics.ctaDisplay !== 'none') {
+              issues.push(`${route} @${width}px .mobile-cta should be hidden >= 48rem (display=${metrics.ctaDisplay})`);
+            }
+          }
+          if (metrics.brokenImgs.length > 0) {
+            issues.push(`${route} @${width}px broken images: ${metrics.brokenImgs.join(', ')}`);
+          }
+        }
+
+        if (consoleErrors.length > 0) issues.push(`${route} console errors: ${consoleErrors.join(' | ')}`);
+        if (pageErrors.length > 0) issues.push(`${route} page errors: ${pageErrors.join(' | ')}`);
+        if (failedRequests.length > 0) issues.push(`${route} failed local requests: ${failedRequests.join(' | ')}`);
+
+        page.off('console', onConsole);
+        page.off('pageerror', onPageError);
+        page.off('requestfailed', onReqFailed);
+      }
+
+      await context.close();
+      assert.equal(issues.length, 0, issues.join('\n'));
+      return `55 checks (11 routes x 5 viewports) passed with 0 overflow, 0 broken images, correct <48rem mobile-cta visibility`;
+    });
+
+    // 2. No-JS scenario
+    await runCheck('2. No-JS Degradation', 'Content, 17 HTML price items, 3 booking links, and navigation work with JS disabled', async () => {
+      const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+
+      // Home page
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      const homeH1 = await page.locator('main h1').textContent();
+      assert.ok(homeH1 && homeH1.trim().length > 0, 'Home H1 missing with JS off');
+      const fallbackLinks = await page.locator('#booking .social-cards a').evaluateAll(els => els.map(el => el.href));
+      assert.deepEqual(fallbackLinks, EXPECTED_CHANNELS, `Booking fallback links mismatch: ${fallbackLinks}`);
+
+      // Navigate via header link to pricing without JS
+      await page.locator('header nav a[href="/lam-nail-chua-boc/"]').click();
+      await page.waitForURL('**/lam-nail-chua-boc/');
+      const priceRowCount = await page.locator('table.price-table tbody tr').count();
+      assert.equal(priceRowCount, 17, `Expected 17 price rows, got ${priceRowCount}`);
+
+      // Switch to EN via locale switcher without JS
+      await page.locator('.locale-switcher a[href="/en/hanoi-nail-salon/"]').click();
+      await page.waitForURL('**/en/hanoi-nail-salon/');
+      const enRows = await page.locator('table.price-table tbody tr').count();
+      assert.equal(enRows, 17, `Expected 17 EN price rows, got ${enRows}`);
+
+      // Courses, Contact, Blog, KO, JA
+      for (const route of ['/dao-tao-nail-ha-noi/', '/lien-he/', '/cam-nang/', '/ko/hanoi-nail-salon/', '/ja/hanoi-nail-salon/']) {
+        const res = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+        assert.equal(res?.status(), 200, `${route} failed with JS off`);
+        const h1Text = await page.locator('main h1').textContent();
+        assert.ok(h1Text && h1Text.trim().length > 0, `${route} missing H1 with JS off`);
+      }
+
+      await context.close();
+      return 'Home, pricing (17 HTML rows), booking fallback (3 channels), EN/KO/JA, courses, contact, blog navigation all verified with JS disabled';
+    });
+
+    // 3. HTTP 404 & Redirects
+    await runCheck('3. HTTP 404 & Redirects', 'Non-existent paths return real HTTP 404 with noindex; /privacy-policy.html & /terms-of-service.html redirect 1-hop 308', async () => {
+      for (const badPath of ['/khong-ton-tai/', '/en/missing-page-404']) {
+        const res = await fetch(`${baseUrl}${badPath}`);
+        assert.equal(res.status, 404, `Expected 404 for ${badPath}, got ${res.status}`);
+        const html = await res.text();
+        assert.match(html, /name="robots"\s+content="noindex"/, `404 page missing noindex for ${badPath}`);
+      }
+
+      for (const [oldPath, expectedLoc] of [
+        ['/privacy-policy.html', '/privacy-policy'],
+        ['/terms-of-service.html', '/terms-of-service'],
+      ]) {
+        const res = await fetch(`${baseUrl}${oldPath}`, { redirect: 'manual' });
+        assert.equal(res.status, 308, `Expected 308 for ${oldPath}, got ${res.status}`);
+        assert.equal(res.headers.get('location'), expectedLoc, `Redirect location mismatch for ${oldPath}`);
+      }
+
+      return 'HTTP 404 verified on missing routes; 308 1-hop redirects verified for privacy-policy.html and terms-of-service.html';
+    });
+
+    // 4. Accessibility with axe-core
+    await runCheck('4. Accessibility (axe-core)', 'Scan all 11 routes for WCAG violations (0 critical/serious)', async () => {
+      const axeSource = fs.readFileSync(AXE_PATH, 'utf8');
+      const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+
+      const seriousOrCritical = [];
+      const minorOrModerate = [];
+
+      for (const route of ALL_ROUTES) {
+        await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(axeSource);
+        const axeResult = await page.evaluate(async () => {
+          return await window.axe.run(document, {
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+          });
+        });
+
+        for (const v of axeResult.violations) {
+          const summary = `${route}: [${v.impact}] ${v.id} (${v.nodes.length} nodes) - ${v.help}`;
+          if (v.impact === 'critical' || v.impact === 'serious') {
+            seriousOrCritical.push(summary);
+          } else {
+            minorOrModerate.push(summary);
+          }
+        }
+      }
+
+      await context.close();
+      assert.equal(seriousOrCritical.length, 0, seriousOrCritical.join('\n'));
+      const extra = minorOrModerate.length > 0 ? `; moderate/minor: ${minorOrModerate.join(' | ')}` : '';
+      return `0 critical/serious violations across 11 routes${extra}`;
+    });
+
+    // 5. Interactive UI flows
+    await runCheck('5a. Booking & Course Dialog + FAQ chips', 'Booking dialog shows 3 channels in order, thumbnail on look click, course dialog & FAQ 3 chips', async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      await page.locator('.hero a.btn-primary[data-dialog="booking-dialog"][aria-haspopup="dialog"]').waitFor();
+
+      // Hero booking CTA -> #booking-dialog
+      await page.locator('.hero a.btn-primary[data-dialog="booking-dialog"]').click();
+      const bookingDialog = page.locator('#booking-dialog');
+      await bookingDialog.waitFor({ state: 'visible' });
+      const links = await bookingDialog.locator('.social-cards a').evaluateAll(els => els.map(e => e.href));
+      assert.deepEqual(links, EXPECTED_CHANNELS, `Dialog channel order mismatch: ${links}`);
+      assert.equal(await bookingDialog.locator('input[type="date"], input[type="time"], textarea').count(), 0, 'Unexpected form/textarea in booking dialog');
+      assert.equal(await bookingDialog.locator('[data-selected-look]').isVisible(), false, 'Selected look should be hidden on generic booking click');
+      await bookingDialog.locator('.dialog-close').click();
+      await bookingDialog.waitFor({ state: 'hidden' });
+
+      // Click first nail look card -> thumbnail preview visible
+      const firstLookLink = page.locator('.gallery-grid .look-card a').first();
+      const expectedTitle = (await firstLookLink.locator('.look-caption').textContent())?.replace('↗', '').trim();
+      await firstLookLink.click();
+      await bookingDialog.waitFor({ state: 'visible' });
+      const preview = bookingDialog.locator('[data-selected-look]');
+      assert.equal(await preview.isVisible(), true, 'Selected look thumbnail should be visible');
+      const lookName = (await preview.locator('[data-look-name]').textContent())?.trim();
+      assert.equal(lookName, expectedTitle, `Preview look name mismatch: ${lookName} !== ${expectedTitle}`);
+      const thumbSrc = await preview.locator('img').getAttribute('src');
+      assert.ok(thumbSrc && thumbSrc.length > 0, 'Thumbnail src missing');
+      await bookingDialog.locator('.dialog-close').click();
+
+      // FAQ 3 chips on home (2nd FAQ is booking question with showBookingChips: true)
+      const bookingFaq = page.locator('.faq-grid details').nth(1);
+      await bookingFaq.locator('summary').click();
+      const faqChips = await bookingFaq.locator('.social-chips a').evaluateAll(els => els.map(e => e.href));
+      assert.deepEqual(faqChips, EXPECTED_CHANNELS, `Home FAQ chips mismatch: ${faqChips}`);
+
+      // Course dialog & FAQ chips on /dao-tao-nail-ha-noi/
+      await page.goto(`${baseUrl}/dao-tao-nail-ha-noi/`, { waitUntil: 'domcontentloaded' });
+      await page.locator('a[data-dialog="course-dialog"][aria-haspopup="dialog"]').first().waitFor();
+      await page.locator('a[data-dialog="course-dialog"]').first().click();
+      const courseDialog = page.locator('#course-dialog');
+      await courseDialog.waitFor({ state: 'visible' });
+      const courseLinks = await courseDialog.locator('.social-cards a').evaluateAll(els => els.map(e => e.href));
+      assert.deepEqual(courseLinks, EXPECTED_CHANNELS, `Course dialog links mismatch: ${courseLinks}`);
+      await courseDialog.locator('.dialog-close').click();
+
+      const courseFaqWithChips = page.locator('.faq-grid details:has(.social-chips)').first();
+      await courseFaqWithChips.locator('summary').click();
+      const courseFaqChips = await courseFaqWithChips.locator('.social-chips a').evaluateAll(els => els.map(e => e.href));
+      assert.deepEqual(courseFaqChips, EXPECTED_CHANNELS, `Course FAQ chips mismatch: ${courseFaqChips}`);
+
+      await context.close();
+      return 'Booking dialog, look thumbnail preview, course dialog, and FAQ 3-chip order verified';
+    });
+
+    await runCheck('5b. Copy address + Gallery & Price filters + Lightbox', 'Copy address updates clipboard/status; gallery (6->filtered) and price table (4 groups/17 items->filtered) + lightbox work', async () => {
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+      });
+      const page = await context.newPage();
+
+      // Gallery filter on /
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      await page.locator('#mau-nail [data-filters]:not([hidden])').waitFor();
+      const totalLooks = await page.locator('.gallery-grid [data-filter-item]').count();
+      assert.equal(totalLooks, 6, `Expected 6 gallery looks, got ${totalLooks}`);
+      for (const style of ['soft', 'sparkle', 'art']) {
+        await page.locator(`#mau-nail button[data-filter="${style}"]`).click();
+        const visibleCount = await page.locator('.gallery-grid [data-filter-item]:not([hidden])').count();
+        const wrongCount = await page.locator(`.gallery-grid [data-filter-item]:not([data-filter-item="${style}"]):not([hidden])`).count();
+        assert.ok(visibleCount > 0 && wrongCount === 0, `Gallery filter ${style} failed (visible=${visibleCount}, wrong=${wrongCount})`);
+      }
+      await page.locator('#mau-nail button[data-filter="all"]').click();
+      assert.equal(await page.locator('.gallery-grid [data-filter-item]:not([hidden])').count(), 6);
+
+      // Price filter & lightbox on /lam-nail-chua-boc/
+      await page.goto(`${baseUrl}/lam-nail-chua-boc/`, { waitUntil: 'domcontentloaded' });
+      await page.locator('[data-filters]:not([hidden])').waitFor();
+      assert.equal(await page.locator('.price-group').count(), 4);
+      assert.equal(await page.locator('.price-table tbody tr').count(), 17);
+      for (const cat of ['basic', 'ext', 'design', 'charm']) {
+        await page.locator(`button[data-filter="${cat}"]`).click();
+        const visibleGroups = await page.locator('.price-group:not([hidden])').count();
+        assert.equal(visibleGroups, 1, `Expected 1 visible price group for ${cat}, got ${visibleGroups}`);
+      }
+      await page.locator('button[data-filter="all"]').click();
+      assert.equal(await page.locator('.price-group:not([hidden])').count(), 4);
+
+      await page.locator('a[data-dialog="price-lightbox"]').first().click();
+      await page.locator('#price-lightbox').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => {
+        const img = document.querySelector('#price-lightbox img');
+        return img && img.complete && img.naturalWidth > 0;
+      });
+      await page.locator('#price-lightbox .dialog-close').click();
+
+      // Copy address on /lien-he/
+      await page.goto(`${baseUrl}/lien-he/`, { waitUntil: 'domcontentloaded' });
+      const copyBtn = page.locator('[data-copy-address]:not([hidden])');
+      await copyBtn.waitFor();
+      assert.equal(await copyBtn.isVisible(), true, 'Copy address button should be visible');
+      await copyBtn.click();
+      const statusText = (await page.locator('[data-copy-status]').textContent())?.trim();
+      assert.equal(statusText, 'Đã sao chép địa chỉ.');
+      const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+      assert.equal(clipboardText, '11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội');
+
+      await context.close();
+      return 'Gallery filter (6 looks), price filter (4 groups / 17 rows), price lightbox, and copy address clipboard verified';
+    });
+
+    // 6. SEO / GEO / Agent Readiness
+    await runCheck('6a. Static GEO/SEO files', 'robots.txt, sitemap.xml, llms.txt, llms-full.txt, /.well-known/mcp.json, /.well-known/ai-catalog.json valid', async () => {
+      const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+      assert.equal(robotsRes.status, 200);
+      const robots = await robotsRes.text();
+      for (const token of ['OAI-SearchBot', 'PerplexityBot', 'Claude-SearchBot', 'Sitemap: https://nekonail.vn/sitemap.xml']) {
+        assert.ok(robots.includes(token), `robots.txt missing ${token}`);
+      }
+
+      const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+      assert.equal(sitemapRes.status, 200);
+      const sitemap = await sitemapRes.text();
+      const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+      assert.ok(locs.length >= 10, `Expected >=10 sitemap URLs, got ${locs.length}`);
+      for (const expectedPath of [
+        'https://nekonail.vn/',
+        'https://nekonail.vn/lam-nail-chua-boc/',
+        'https://nekonail.vn/dao-tao-nail-ha-noi/',
+        'https://nekonail.vn/lien-he/',
+        'https://nekonail.vn/cam-nang/',
+        'https://nekonail.vn/en/hanoi-nail-salon/',
+        'https://nekonail.vn/ko/hanoi-nail-salon/',
+        'https://nekonail.vn/ja/hanoi-nail-salon/',
+      ]) {
+        assert.ok(locs.includes(expectedPath), `sitemap.xml missing ${expectedPath}`);
+      }
+
+      for (const txtPath of ['/llms.txt', '/llms-full.txt']) {
+        const res = await fetch(`${baseUrl}${txtPath}`);
+        assert.equal(res.status, 200, `${txtPath} HTTP ${res.status}`);
+        const text = await res.text();
+        assert.ok(text.includes('09:00-19:30') && text.includes('/mcp'), `${txtPath} missing hours or /mcp`);
+      }
+
+      const mcpJsonRes = await fetch(`${baseUrl}/.well-known/mcp.json`);
+      assert.equal(mcpJsonRes.status, 200);
+      const mcpJson = await mcpJsonRes.json();
+      assert.equal(mcpJson.url, 'https://nekonail.vn/mcp');
+      assert.equal(mcpJson.tools.publicReadOnly.length, 7);
+      assert.equal(mcpJson.tools.administrative.length, 2);
+
+      const aiCatRes = await fetch(`${baseUrl}/.well-known/ai-catalog.json`);
+      assert.equal(aiCatRes.status, 200);
+      const aiCat = await aiCatRes.json();
+      assert.deepEqual(aiCat.languages, ['vi', 'en', 'ko', 'ja']);
+
+      return `robots.txt, sitemap.xml (${locs.length} URLs), llms.txt, llms-full.txt, mcp.json, ai-catalog.json verified`;
+    });
+
+    await runCheck('6b. Head metadata, hreflang, rel=ai-catalog, JSON-LD @graph', 'Home rel=ai-catalog, bidirectional hreflang on 4 salon pages, JSON-LD @graph WebSite/NailSalon/hasOfferCatalog/BreadcrumbList/BlogPosting', async () => {
+      const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+      assert.match(homeHtml, /<link\s+rel="ai-catalog"\s+href="\/\.well-known\/ai-catalog\.json"/);
+
+      const salonPaths = ['/lam-nail-chua-boc/', '/en/hanoi-nail-salon/', '/ko/hanoi-nail-salon/', '/ja/hanoi-nail-salon/'];
+      for (const p of salonPaths) {
+        const html = await (await fetch(`${baseUrl}${p}`)).text();
+        for (const hl of ['vi', 'en', 'ko', 'ja', 'x-default']) {
+          assert.ok(html.includes(`hreflang="${hl}"`), `${p} missing hreflang="${hl}"`);
+        }
+      }
+
+      // Parse JSON-LD on Home, Pricing, and Blog Post
+      const parseGraph = html => {
+        const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+        assert.ok(match, 'Missing JSON-LD script');
+        return JSON.parse(match[1])['@graph'];
+      };
+
+      const homeGraph = parseGraph(homeHtml);
+      const webSite = homeGraph.find(n => n['@type'] === 'WebSite');
+      const salon = homeGraph.find(n => n['@type'] === 'NailSalon');
+      assert.deepEqual(webSite?.inLanguage, ['vi', 'en', 'ko', 'ja']);
+      assert.equal(salon?.openingHoursSpecification?.closes, '19:30');
+      assert.ok(salon?.hasMap, 'NailSalon missing hasMap');
+      assert.equal(salon?.hasOfferCatalog?.itemListElement?.length, 4, 'OfferCatalog should have 4 groups');
+
+      const pricingHtml = await (await fetch(`${baseUrl}/lam-nail-chua-boc/`)).text();
+      const pricingGraph = parseGraph(pricingHtml);
+      assert.ok(pricingGraph.some(n => n['@type'] === 'BreadcrumbList'), 'Pricing page missing BreadcrumbList');
+
+      const postHtml = await (await fetch(`${baseUrl}/cam-nang/hoc-nail-tu-so-0/`)).text();
+      const postGraph = parseGraph(postHtml);
+      assert.ok(postGraph.some(n => n['@type'] === 'BlogPosting'), 'Article page missing BlogPosting');
+
+      return 'rel=ai-catalog, 4-locale bidirectional hreflang, and JSON-LD @graph schemas verified';
+    });
+
+    // 7. Remote MCP Server (/mcp)
+    await runCheck('7a. /mcp Streamable HTTP protocol & auth (401 on missing/wrong token)', 'OPTIONS 204, GET 405, initialize, tools/list (9 tools), 401 on missing/invalid Bearer token', async () => {
+      const optRes = await fetch(`${baseUrl}/mcp`, { method: 'OPTIONS' });
+      assert.equal(optRes.status, 204);
+
+      const getRes = await fetch(`${baseUrl}/mcp`, { method: 'GET' });
+      assert.equal(getRes.status, 405);
+
+      const initRes = await callMcp(baseUrl, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', clientInfo: { name: 'e2e', version: '1.0' } },
+      });
+      assert.equal(initRes.status, 200);
+      const initBody = await initRes.json();
+      assert.equal(initBody.result.serverInfo.name, 'nekonail-mcp');
+
+      const listRes = await callMcp(baseUrl, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+      assert.equal(listRes.status, 200);
+      const listBody = await listRes.json();
+      assert.equal(listBody.result.tools.length, 9);
+
+      // Missing & wrong Bearer token -> 401 for both write tools
+      for (const toolName of ['create_article_draft', 'update_studio_data']) {
+        const noAuthRes = await callMcp(baseUrl, {
+          jsonrpc: '2.0',
+          id: 10,
+          method: 'tools/call',
+          params: { name: toolName, arguments: {} },
+        });
+        assert.equal(noAuthRes.status, 401, `Expected 401 without token for ${toolName}, got ${noAuthRes.status}`);
+        assert.ok(noAuthRes.headers.get('www-authenticate')?.includes('Bearer'));
+
+        const badAuthRes = await callMcp(
+          baseUrl,
+          { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: toolName, arguments: {} } },
+          { Authorization: 'Bearer invalid-token' },
+        );
+        assert.equal(badAuthRes.status, 401, `Expected 401 with bad token for ${toolName}, got ${badAuthRes.status}`);
+      }
+
+      return 'OPTIONS 204, GET 405, initialize, tools/list (9), and HTTP 401 on missing/wrong Bearer token verified';
+    });
+
+    await runCheck('7b. /mcp 5 public tools (studio, services, designs, course, booking) + 2 admin tools with valid token', 'get_studio_info, list_services(17), list_designs(6), get_course_overview, get_booking_links(3), create_article_draft, update_studio_data', async () => {
+      const callTool = async (name, args = {}, headers = {}) => {
+        const res = await callMcp(baseUrl, {
+          jsonrpc: '2.0',
+          id: Math.floor(Math.random() * 10000),
+          method: 'tools/call',
+          params: { name, arguments: args },
+        }, headers);
+        return { res, body: await res.json() };
+      };
+
+      const studio = await callTool('get_studio_info', { locale: 'vi' });
+      assert.equal(studio.res.status, 200);
+      assert.equal(studio.body.result.structuredContent.closes, '19:30');
+      assert.equal(studio.body.result.structuredContent.opens, '09:00');
+
+      const services = await callTool('list_services', { locale: 'vi' });
+      assert.equal(services.res.status, 200);
+      assert.equal(services.body.result.structuredContent.totalItems, 17);
+
+      const designs = await callTool('list_designs', { locale: 'vi' });
+      assert.equal(designs.res.status, 200);
+      assert.equal(designs.body.result.structuredContent.totalDesigns, 6);
+
+      const course = await callTool('get_course_overview', { locale: 'vi' });
+      assert.equal(course.res.status, 200);
+      assert.ok(course.body.result.structuredContent.pendingFields.length >= 4);
+
+      const booking = await callTool('get_booking_links', { locale: 'vi' });
+      assert.equal(booking.res.status, 200);
+      assert.deepEqual(booking.body.result.structuredContent.channels.map(c => c.url), EXPECTED_CHANNELS);
+
+      const draft = await callTool(
+        'create_article_draft',
+        {
+          slug: 'e2e-test-draft',
+          locale: 'vi',
+          intentId: 'e2e',
+          title: 'E2E Test Draft',
+          description: 'Mo ta thu nghiem',
+          category: 'Mẫu nail',
+          coverAlt: 'Anh thu nghiem',
+          sources: ['https://www.instagram.com/neko.nail_art/'],
+          targetPath: '/lam-nail-chua-boc/',
+          body: 'Noi dung bai viet thu nghiem.',
+        },
+        { Authorization: `Bearer ${adminToken}` },
+      );
+      assert.equal(draft.res.status, 200);
+      assert.notEqual(draft.body.result.isError, true);
+      assert.equal(draft.body.result.structuredContent.status, 'draft');
+
+      const update = await callTool(
+        'update_studio_data',
+        {
+          section: 'hours',
+          summary: 'Verify opening hours',
+          changes: { opens: '09:00', closes: '19:30' },
+        },
+        { Authorization: `Bearer ${adminToken}` },
+      );
+      assert.equal(update.res.status, 200);
+      assert.notEqual(update.body.result.isError, true);
+      assert.equal(update.body.result.structuredContent.status, 'pending_review');
+
+      return '5 public read tools and 2 authorized write tools verified';
+    });
+
+    await runCheck('7c. /mcp public article tools (list_articles, get_article) against live dist ASSETS', 'list_articles and get_article return published articles from /data/articles.json', async () => {
+      const listRes = await callMcp(baseUrl, {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: { name: 'list_articles', arguments: {} },
+      });
+      const listBody = await listRes.json();
+      assert.equal(listRes.status, 200);
+      const articlesData = listBody.result.structuredContent;
+      assert.equal(articlesData.snapshotAvailable, true, `snapshotAvailable=false (dist/data/articles.json missing in build output; returned ${articlesData.totalArticles} articles)`);
+      assert.ok(articlesData.totalArticles >= 3, `Expected >= 3 published articles, got ${articlesData.totalArticles}`);
+
+      const getRes = await callMcp(baseUrl, {
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: { name: 'get_article', arguments: { slug: 'hoc-nail-tu-so-0' } },
+      });
+      const getBody = await getRes.json();
+      assert.equal(getBody.result.isError, false, 'get_article failed for hoc-nail-tu-so-0');
+      return `snapshotAvailable=true, ${articlesData.total} published articles returned`;
+    });
+
+    await runCheck('7d. /mcp Rate Limiting (HTTP 429 + Retry-After) and fail-closed 503 when MCP_ADMIN_TOKEN unset', 'Enforces 429 on read/write buckets and 503 when token is unset', async () => {
+      const rlServer = await startWrangler(8792, {
+        MCP_RATE_LIMIT_READ: '10',
+        MCP_RATE_LIMIT_WRITE: '2',
+      });
+      try {
+        // Without MCP_ADMIN_TOKEN -> 503 fail-closed (also consumes 1 write-bucket slot)
+        const unconf = await callMcp(rlServer.baseUrl, {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'create_article_draft', arguments: {} },
+        });
+        assert.equal(unconf.status, 503, `Expected 503 when MCP_ADMIN_TOKEN unset, got ${unconf.status}`);
+
+        // Exhaust write bucket (limit=2; 1 already consumed above => within 2 more calls must hit 429)
+        let write429 = false;
+        let writeRetryAfter = null;
+        for (let i = 0; i < 3; i++) {
+          const r = await callMcp(rlServer.baseUrl, {
+            jsonrpc: '2.0',
+            id: 50 + i,
+            method: 'tools/call',
+            params: { name: 'update_studio_data', arguments: {} },
+          });
+          if (r.status === 429) {
+            write429 = true;
+            writeRetryAfter = r.headers.get('retry-after');
+            break;
+          }
+        }
+        assert.equal(write429, true, 'Expected HTTP 429 on write bucket');
+
+        // Exhaust read bucket (limit=10)
+        let read429 = false;
+        let readRetryAfter = null;
+        for (let i = 0; i < 12; i++) {
+          const r = await callMcp(rlServer.baseUrl, { jsonrpc: '2.0', id: 100 + i, method: 'ping' });
+          if (r.status === 429) {
+            read429 = true;
+            readRetryAfter = r.headers.get('retry-after');
+            break;
+          }
+        }
+        assert.equal(read429, true, 'Expected HTTP 429 on read bucket');
+        assert.ok(readRetryAfter && Number(readRetryAfter) >= 1, `Expected valid Retry-After header, got ${readRetryAfter}`);
+        return `503 fail-closed, write-bucket 429 (Retry-After: ${writeRetryAfter}s), and read-bucket 429 (Retry-After: ${readRetryAfter}s) verified`;
+      } finally {
+        await rlServer.stop();
+      }
+    });
+  } finally {
+    await browser.close();
+    await mainServer.stop();
+  }
+
+  const passedCount = results.filter(r => r.passed).length;
+  const failedCount = results.filter(r => !r.passed).length;
+  console.log(`\nSUMMARY: ${passedCount}/${results.length} passed, ${failedCount} failed.`);
+
+  const reportLines = [
+    '# Neko Nail Website E2E Test Report',
+    '',
+    `- **Passed:** ${passedCount}/${results.length}`,
+    `- **Failed:** ${failedCount}`,
+    `- **Runtime:** Astro static build (\`dist/\`) + Cloudflare Pages Functions (\`wrangler pages dev\`) + Playwright Chromium`,
+    '',
+    '| Category | Check | Result | Details |',
+    '|---|---|---|---|',
+    ...results.map(r => `| ${r.category} | ${r.name} | ${r.passed ? 'PASS' : 'FAIL'} | ${r.details.replaceAll('|', '\\|').replaceAll('\n', '; ')} |`),
+    '',
+  ];
+  fs.mkdirSync(path.join(WEBSITE_DIR, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(WEBSITE_DIR, 'docs/e2e-report.md'), reportLines.join('\n'), 'utf8');
+
+  if (failedCount > 0) {
+    process.exitCode = 1;
+  }
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

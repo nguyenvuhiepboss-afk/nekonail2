@@ -1,0 +1,11 @@
+{
+  "name": "Neko Nail",
+  "url": "https://nekonail.vn/",
+  "languages": ["vi", "en", "ko", "ja"],
+  "resources": {
+    "mcp": "https://nekonail.vn/.well-known/mcp.json",
+    "llms": "https://nekonail.vn/llms.txt",
+    "llmsFull": "https://nekonail.vn/llms-full.txt",
+    "sitemap": "https://nekonail.vn/sitemap.xml"
+  }
+}

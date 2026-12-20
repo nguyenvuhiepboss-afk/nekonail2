@@ -1,0 +1,17 @@
+{
+  "name": "Neko Nail",
+  "description": "Public facts about the Neko Nail studio, services, designs, articles, learning overview and booking links.",
+  "url": "https://nekonail.vn/mcp",
+  "transport": "streamable-http",
+  "protocol": "MCP",
+  "authentication": {
+    "publicReadTools": "none",
+    "administrativeTools": "Bearer token required"
+  },
+  "rateLimit": "HTTP 429 with Retry-After",
+  "tools": {
+    "publicReadOnly": ["get_studio_info", "list_services", "list_designs", "list_articles", "get_article", "get_course_overview", "get_booking_links"],
+    "administrative": ["create_article_draft", "update_studio_data"]
+  },
+  "documentation": "https://nekonail.vn/llms-full.txt"
+}

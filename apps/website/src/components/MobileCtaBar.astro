@@ -1,0 +1,15 @@
+---
+import { STUDIO_INFO } from '../data/business';
+import type { Locale } from '../data/types';
+import { uiCopy } from '../lib/ui-copy';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+---
+<aside class="mobile-cta" aria-label={uiCopy.bookNail[locale]}>
+  <div class="mobile-cta-info">
+    <strong>{uiCopy.mobileCtaTitle[locale]}</strong>
+    <span>{STUDIO_INFO.hoursDisplay} · <span lang="vi" translate="no">Chùa Bộc</span></span>
+  </div>
+  <a class="btn btn-primary" href="#booking" data-dialog="booking-dialog">{uiCopy.book[locale]} <span aria-hidden="true">↗</span></a>
+</aside>

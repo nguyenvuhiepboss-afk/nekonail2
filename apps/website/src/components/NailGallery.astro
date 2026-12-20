@@ -1,0 +1,33 @@
+---
+import { Image } from 'astro:assets';
+import { GALLERY_FILTERS, GALLERY_LOOKS } from '../data/gallery';
+import { ROUTES } from '../data/routes';
+import { lookImages } from '../lib/images';
+import FilterBar from './FilterBar.astro';
+const options = Object.entries(GALLERY_FILTERS).map(([value, label]) => ({ value, label: label.vi }));
+---
+<section id="mau-nail" class="main-section" data-filter-group aria-labelledby="gallery-title">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Thư viện mẫu thật</p>
+      <h2 class="section-title" id="gallery-title">Mẫu nail nhà Neko</h2>
+    </div>
+    <FilterBar label="Lọc mẫu nail theo phong cách" options={options} />
+  </div>
+  <div class="gallery-grid">
+    {GALLERY_LOOKS.map(look => (
+      <figure class="look-card" data-filter-item={look.style}>
+        <a href={`#choose-${look.id}`} data-dialog="booking-dialog" aria-label={`Đặt lịch với mẫu ${look.title.vi}`}>
+          <Image src={lookImages[look.assetKey]} alt={look.alt.vi} widths={[180, 360, 480, 680]}
+            sizes="(min-width: 88rem) 417px, (min-width: 48rem) 30vw, 44vw"
+            loading="lazy" decoding="async" format="webp" />
+          <span class="look-caption">{look.title.vi} <span aria-hidden="true">↗</span></span>
+        </a>
+      </figure>
+    ))}
+  </div>
+  <div class="actions">
+    <a class="btn btn-outline" href={ROUTES.pricing}>Xem bảng giá chi tiết <span aria-hidden="true">→</span></a>
+    <a class="text-link" href="#booking" data-dialog="booking-dialog">Có sẵn ảnh mẫu? Chọn kênh gửi shop <span aria-hidden="true">↗</span></a>
+  </div>
+</section>

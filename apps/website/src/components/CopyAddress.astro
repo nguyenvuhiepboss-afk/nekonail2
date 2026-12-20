@@ -1,0 +1,9 @@
+---
+import { STUDIO_INFO } from '../data/business';
+
+interface Props { compact?: boolean }
+const { compact = false } = Astro.props;
+---
+<button type="button" class:list={['btn btn-outline', { 'copy-compact': compact }]} data-copy-address={STUDIO_INFO.address} hidden>
+  {compact ? 'Sao chép' : 'Sao chép địa chỉ'}
+</button>

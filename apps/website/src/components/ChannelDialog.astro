@@ -1,0 +1,36 @@
+---
+import { Image } from 'astro:assets';
+import type { Locale, NailLook } from '../data/types';
+import { lookImages } from '../lib/images';
+import { uiCopy } from '../lib/ui-copy';
+import SocialLinks from './SocialLinks.astro';
+
+interface Props { id: 'booking' | 'course'; locale: Locale; looks?: readonly NailLook[] }
+const { id, locale, looks = [] } = Astro.props;
+const title = (id === 'booking' ? uiCopy.bookNail : uiCopy.askCourse)[locale];
+const description = (id === 'booking' ? uiCopy.bookingCopy : uiCopy.courseModalCopy)[locale];
+---
+<section id={id} class="channel-fallback wrap" tabindex="-1" aria-labelledby={`${id}-fallback-title`}>
+  <h2 id={`${id}-fallback-title`}>{title}</h2>
+  <p>{description}</p>
+  {looks.map(look => (
+    <div id={`choose-${look.id}`} class="selected-look selected-fallback" data-look-source tabindex="-1">
+      <Image src={lookImages[look.assetKey]} width={112} alt="" loading="lazy" decoding="async" format="webp" />
+      <span><strong>{look.title[locale]}</strong><small>{uiCopy.selectedHint[locale]}</small></span>
+    </div>
+  ))}
+  <SocialLinks variant="cards" locale={locale} />
+</section>
+
+<dialog id={`${id}-dialog`} aria-labelledby={`${id}-dialog-title`} aria-describedby={`${id}-dialog-description`}>
+  <form method="dialog"><button class="dialog-close" type="submit" aria-label={uiCopy.close[locale]} autofocus>×</button></form>
+  <h2 id={`${id}-dialog-title`}>{title}</h2>
+  <p id={`${id}-dialog-description`}>{description}</p>
+  {looks.length > 0 && (
+    <div class="selected-look" data-selected-look hidden>
+      <img width="56" height="56" alt="" />
+      <span><strong data-look-name></strong><small>{uiCopy.selectedHint[locale]}</small></span>
+    </div>
+  )}
+  <SocialLinks variant="cards" locale={locale} />
+</dialog>

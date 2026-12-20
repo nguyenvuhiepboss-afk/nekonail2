@@ -1,0 +1,41 @@
+@import './tokens.css';
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  min-width: 0;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.65 var(--body);
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+img, svg { max-width: 100%; }
+img { display: block; height: auto; }
+figure, h1, h2, h3, h4, p { margin: 0; }
+[hidden] { display: none !important; }
+
+h1, h2, h3, h4, .display {
+  font-family: var(--display);
+  font-weight: 400;
+  font-variant-numeric: lining-nums;
+}
+.num { font-family: var(--body); font-variant-numeric: lining-nums; }
+.wrap { width: var(--page); margin-inline: auto; }
+section[id] { scroll-margin-top: 6.2rem; }
+
+a { color: var(--accent); text-underline-offset: .22em; }
+a:hover { color: var(--deep-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Use --rule only as decoration. Interactive boundaries need --border-ui. */
+.touch-target { min-width: var(--touch); min-height: var(--touch); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

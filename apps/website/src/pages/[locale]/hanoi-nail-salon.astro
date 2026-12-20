@@ -1,0 +1,14 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SalonPage from '../../components/SalonPage.astro';
+import type { Locale } from '../../data/types';
+import { getCopy } from '../../i18n';
+
+export const getStaticPaths = (() =>
+  (['en', 'ko', 'ja'] as const).map(locale => ({ params: { locale }, props: { locale } }))
+) satisfies GetStaticPaths;
+interface Props { locale: Exclude<Locale, 'vi'> }
+const { locale } = Astro.props;
+const page = getCopy(locale).pages.salon;
+---
+<SalonPage locale={locale} title={page.title} description={page.description} heading={page.h1} intro={page.answer} />

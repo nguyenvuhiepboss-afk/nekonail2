@@ -1,0 +1,5 @@
+# Legacy policy URL redirects (single-step permanent redirects)
+# Note: if policy pages are built as directory routes (/privacy-policy/index.html),
+# point the destination to the trailing-slash URL to keep redirects strictly 1-step.
+/privacy-policy.html /privacy-policy 308
+/terms-of-service.html /terms-of-service 308

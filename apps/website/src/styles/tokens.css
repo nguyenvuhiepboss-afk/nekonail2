@@ -1,0 +1,24 @@
+/* Neko Nail brand tokens. Keep values aligned with the approved 20/12/2026 demo. */
+:root {
+  --paper: #F5EDE4;
+  --porcelain: #FBF5EF;
+  --rose-paper: #EFE1D9;
+  --ink: #30221F;
+  --muted: #66554E;
+  --accent: #702F3D;
+  --deep-accent: #542330;
+  --rule: #C9B6A8;
+  --border-ui: #967E70;
+  --border-ui-on-rose: var(--accent);
+
+  --display: 'Playfair Display', 'Yu Mincho', Batang, Georgia, serif;
+  --body: 'Plus Jakarta Sans', 'Yu Gothic', 'Malgun Gothic', sans-serif;
+  --gutter: clamp(1.125rem, 4.65vw, 5rem);
+  --page: min(100% - var(--gutter) * 2, 80rem);
+  --section: clamp(3rem, 6vw, 5.4rem);
+  --small: clamp(.74rem, .7rem + .16vw, .84rem);
+  --hero-type: clamp(3.5rem, 7.6vw, 6.65rem);
+  --section-type: clamp(2.05rem, 4.3vw, 3.75rem);
+  --touch: 2.75rem;
+  --speed: 180ms;
+}
