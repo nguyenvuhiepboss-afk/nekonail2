@@ -282,7 +282,7 @@ export class AdminRepository {
 
   async listActiveWorkers() {
     const { results } = await this.db.prepare(
-      'SELECT id, full_name AS fullName FROM users WHERE is_active = 1 ORDER BY full_name, id',
+      'SELECT id, full_name AS fullName FROM users WHERE is_active = 1 AND is_service_account = 0 ORDER BY full_name, id',
     ).all<{ id: string; fullName: string }>();
     return results;
   }

@@ -9,6 +9,12 @@ import { exportCsv } from './exports.ts';
 import { handlePhase3 } from './phase3.ts';
 import type { Phase2Options } from './phase2.ts';
 
+function hasMcpBearerHeader(request: Request): boolean {
+  const auth = request.headers.get('Authorization');
+  if (!auth) return false;
+  return /(?:^|,)\s*bearer\s+nk_mcp_/i.test(auth);
+}
+
 export async function handleAdminRequest(
   request: Request,
   db: AdminDatabase | undefined,
@@ -38,6 +44,9 @@ export async function handleAdminRequest(
       && (request.headers.get('Origin') !== url.origin || (fetchSite && fetchSite !== 'same-origin'));
     if ((isLoginPage || loginApi || logoutApi) && invalidOrigin) {
       return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
+    }
+    if ((isApi || isLoginPage) && hasMcpBearerHeader(request)) {
+      return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
     if (isLoginPage && isRead) return loginPage(200, '', undefined, url.searchParams.get('reason') === 'password-changed');
     if (url.pathname === '/login.css' && isRead) return next();
