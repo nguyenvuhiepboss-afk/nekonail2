@@ -2,7 +2,7 @@ import { BOOKING_CHANNELS, STUDIO_INFO } from '../../src/data/business';
 import { COURSE_OVERVIEW, COURSE_PENDING_NOTE } from '../../src/data/courses';
 import { GALLERY_LOOKS, HERO_LOOK, LOOK_IMAGE_FILES } from '../../src/data/gallery';
 import { PRICE_GROUPS } from '../../src/data/prices';
-import { ROUTES, absoluteUrl } from '../../src/data/routes';
+import { COURSE_LOCALE_ROUTES, ROUTES, absoluteUrl } from '../../src/data/routes';
 import type {
   ArticleCategory,
   DesignStyleId,
@@ -149,7 +149,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'get_course_overview',
     title: 'Get nail course overview',
     description:
-      'Return Neko Nail course structure (2 tracks, 3 practice stages, studio reasons, trial steps) and explicitly list pending unconfirmed fields without inventing tuition or schedule numbers.',
+      'Return Neko Nail learning paths, practice stages, studio guidance, consultation channels and pending schedule details.',
     access: 'public',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: {
@@ -258,7 +258,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         changes: {
           type: 'object',
-          description: 'Structured change payload validated per section.',
+          description: 'Structured payload per section. Course accepts positive integers for sessionCount, sessionDuration (minutes), and classSize, or VI/EN/KO/JA text maps for schedule, trialPolicy and deferralPolicy. Note accepts text and optional locale. Social accepts facebook, instagram, threads and tiktok profile URLs.',
         },
       },
       required: ['section', 'summary', 'changes'],
@@ -447,7 +447,7 @@ export function handleGetStudioInfo(args: Record<string, unknown>): McpToolCallR
     routes: {
       home: absoluteUrl(ROUTES.home),
       pricing: absoluteUrl(ROUTES.pricing),
-      courses: absoluteUrl(ROUTES.courses),
+      courses: absoluteUrl(COURSE_LOCALE_ROUTES[locale]),
       contact: absoluteUrl(ROUTES.contact),
       blog: absoluteUrl(ROUTES.blog),
       salonEn: absoluteUrl(ROUTES.salonEn),
@@ -608,7 +608,7 @@ export function handleGetCourseOverview(args: Record<string, unknown>): McpToolC
 
   return jsonResult({
     locale,
-    courseUrl: absoluteUrl(ROUTES.courses),
+    courseUrl: absoluteUrl(COURSE_LOCALE_ROUTES[locale]),
     audienceGroups: COURSE_OVERVIEW.audienceGroups.map((g) => ({
       title: g.title[locale],
       description: g.description[locale],
@@ -932,9 +932,43 @@ function validateSectionChanges(
 
   if (section === 'social') {
     for (const [key, val] of Object.entries(changes)) {
-      if (typeof val !== 'string' || !isHttpsUrl(val)) {
-        return `social.${key} must be a valid https:// URL.`;
+      if (!STUDIO_INFO.socialLinks.some(link => link.id === key)) {
+        return 'social section only accepts facebook, instagram, threads and tiktok keys.';
       }
+      if (typeof val !== 'string' || val.length > 2048 || !isHttpsUrl(val)) {
+        return `social.${key} must be a valid https:// URL (max 2048 chars).`;
+      }
+    }
+    return null;
+  }
+
+  if (section === 'course') {
+    for (const [key, value] of Object.entries(changes)) {
+      if (!COURSE_OVERVIEW.pendingFields.includes(key)) {
+        return 'course section only accepts sessionCount, sessionDuration, classSize, schedule, trialPolicy and deferralPolicy.';
+      }
+      if (key === 'sessionCount' || key === 'sessionDuration' || key === 'classSize') {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+          return `course.${key} must be a positive integer.`;
+        }
+      } else if (
+        !isPlainObject(value) ||
+        Object.keys(value).length !== SUPPORTED_LOCALES.length ||
+        !SUPPORTED_LOCALES.every(locale => assertNonEmptyString(value[locale], 500))
+      ) {
+        return `course.${key} must have non-empty VI, EN, KO and JA text (max 500 chars each).`;
+      }
+    }
+    return null;
+  }
+
+  if (section === 'note') {
+    if (
+      Object.keys(changes).some(key => key !== 'text' && key !== 'locale') ||
+      !assertNonEmptyString(changes.text, 1000) ||
+      (changes.locale !== undefined && !parseLocale(changes.locale))
+    ) {
+      return 'note section requires text (max 1000 chars) and accepts an optional vi, en, ko or ja locale.';
     }
     return null;
   }

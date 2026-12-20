@@ -2,6 +2,7 @@ import { ROUTES, SITE_ORIGIN } from './routes';
 import type { BookingChannel, LocalizedText, SocialLink, StudioInfo } from './types';
 
 const instagramUrl = 'https://www.instagram.com/neko.nail_art';
+const tiktokHandle = '@neko.nail';
 const threadsUrl = 'https://www.threads.net/@neko.nail_art';
 
 export const SOCIAL_LINKS: readonly SocialLink[] = [
@@ -29,8 +30,8 @@ export const SOCIAL_LINKS: readonly SocialLink[] = [
   {
     id: "tiktok",
     label: "TikTok",
-    handle: "@neko.nail",
-    url: "https://www.tiktok.com/@neko.nail",
+    handle: tiktokHandle,
+    url: `https://www.tiktok.com/${tiktokHandle}`,
     iconAssetKey: "tt",
   },
 ];

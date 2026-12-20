@@ -10,10 +10,10 @@ export const HERO_LOOK: NailLook = {
     ja: "シアーカラーと渦巻き",
   },
   alt: {
-    vi: "heroAlt",
-    en: "Sheer pink and amber nails with fine swirl nail art",
-    ko: "시럽 핑크와 앰버 컬러, 소용돌이 무늬 네일",
-    ja: "透け感のあるピンクと琥珀色、渦巻き模様のネイル",
+    vi: "Cận cảnh hai bàn tay với móng hồng thạch, vàng hổ phách và hai nét xoắn mảnh",
+    en: "Close-up of two hands with sheer pink and amber nails and fine spiral accents",
+    ko: "투명한 핑크와 호박빛 컬러, 가는 소용돌이 무늬를 담은 두 손의 네일",
+    ja: "透け感のあるピンクと琥珀色に細い渦巻き模様を添えた両手のネイル",
   },
   instagramUrl: "https://www.instagram.com/p/DgZ9Rz4o-7O/?img_index=1"
 };

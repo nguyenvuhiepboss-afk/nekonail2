@@ -27,4 +27,4 @@ Các mẫu trong veo theo phong cách Hàn - Nhật cần kiểm soát lượng 
 
 [Ảnh mẫu của Neko](https://www.instagram.com/p/DgIRwv8Iydz/?img_index=1) cho thấy nền sữa, ánh xà cừ và họa tiết hoa mảnh. Bạn có thể bắt đầu với ít chi tiết để luyện tỷ lệ và khoảng trống giữa các nét.
 
-Xem [lộ trình học nail tại Neko](/dao-tao-nail-ha-noi/). Học phí, số buổi và lịch lớp: **[Chờ xác nhận]**. Nhắn Facebook, Instagram hoặc Threads để hỏi thông tin hiện có.
+Xem [lộ trình học nail tại Neko](/dao-tao-nail-ha-noi/). Nhắn Neko qua Facebook, Instagram hoặc Threads để trao đổi mục tiêu và được tư vấn hướng học.

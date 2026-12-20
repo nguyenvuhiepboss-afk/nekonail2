@@ -1,9 +1,12 @@
 import type { APIRoute } from 'astro';
-import { absoluteUrl, articleUrl, getHreflangForPath, ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
+import { absoluteUrl, articleUrl, COURSE_LOCALE_ROUTES, getHreflangForPath, ROUTES, SALON_LOCALE_ROUTES } from '../data/routes';
 import { publishedArticles } from '../lib/articles';
 
+const XML_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => XML_ENTITIES[char]);
+
 export const GET: APIRoute = async () => {
-  const routes = [ROUTES.home, ROUTES.courses, ROUTES.contact, ROUTES.blog, ...Object.values(SALON_LOCALE_ROUTES)];
+  const routes = [ROUTES.home, ROUTES.contact, ROUTES.blog, ...Object.values(COURSE_LOCALE_ROUTES), ...Object.values(SALON_LOCALE_ROUTES)];
   const articles = await publishedArticles();
   const pages = [
     ...routes.map(path => ({ path, updated: undefined })),
@@ -14,11 +17,11 @@ export const GET: APIRoute = async () => {
   ];
   const urls = pages.map(({ path, updated }) => {
     const alternatives = getHreflangForPath(path).map(({ hreflang, href }) =>
-      `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}" />`,
+      `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${escapeXml(href)}" />`,
     );
     return [
       '  <url>',
-      `    <loc>${absoluteUrl(path)}</loc>`,
+      `    <loc>${escapeXml(absoluteUrl(path))}</loc>`,
       ...(updated ? [`    <lastmod>${updated.toISOString().slice(0, 10)}</lastmod>`] : []),
       ...alternatives,
       '  </url>',

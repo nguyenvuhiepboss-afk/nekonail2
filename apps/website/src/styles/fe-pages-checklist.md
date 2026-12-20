@@ -8,7 +8,7 @@ Nguồn chốt: `operations/quy-tac-thiet-ke-web-neko-nail.md`, `operations/dac-
 - Mọi vùng bấm trên mobile tối thiểu `44px` theo cả hai chiều; icon chỉ có hình phải có tên truy cập. Kiểm 320, 390, 430, 768 và 1440px: không tràn ngang, không che nội dung bởi thanh đáy, các thẻ không ép chữ vượt khung.
 - Hero điện thoại theo thứ tự chữ, CTA đặt lịch, 4 icon Facebook/Instagram/Threads/TikTok, giờ `09:00–19:30` và địa chỉ, rồi ảnh. Icon tròn `44x44px`, nền `--porcelain`, viền `--border-ui`, đặt ngay dưới cụm nút CTA. Hero desktop tỉ lệ cột `1fr 1.16fr`; vùng đọc tối đa `80rem`.
 - Thanh đặt lịch dính đáy chỉ dưới `48rem`; gồm `Neko Nail · Hàn - Nhật`, `09:00–19:30 · Chùa Bộc`, nút Đặt lịch. Chừa padding đáy cho nội dung và `env(safe-area-inset-bottom)` cho thanh.
-- Hộp Đặt lịch và Hỏi lịch học chỉ có tiêu đề, một câu hướng dẫn, thumbnail nhỏ khi mở từ mẫu cụ thể và 3 thẻ theo thứ tự Facebook Messenger, Instagram, Threads. Dùng link thật mở được khi tắt JS: `https://m.me/1172504779269989`, `https://www.instagram.com/neko.nail_art`, `https://www.threads.net/@neko.nail_art`. Không có form ngày giờ hay ô copy tin nhắn mẫu. FAQ đặt lịch/học phí có ba chip kênh trực tiếp.
+- Hộp Đặt lịch và Hỏi lịch học chỉ có tiêu đề, một câu hướng dẫn, thumbnail nhỏ khi mở từ mẫu cụ thể và 3 thẻ theo thứ tự Facebook Messenger, Instagram, Threads. Dùng link thật mở được khi tắt JS: `https://m.me/1172504779269989`, `https://www.instagram.com/neko.nail_art`, `https://www.threads.net/@neko.nail_art`. Không có form ngày giờ hay ô copy tin nhắn mẫu. FAQ đặt lịch và tư vấn lớp học có ba chip kênh trực tiếp.
 
 ## Trung bình
 

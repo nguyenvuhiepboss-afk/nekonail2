@@ -3,13 +3,14 @@ import { STUDIO_INFO } from '../data/business';
 import type { Locale } from '../data/types';
 import { uiCopy } from '../lib/ui-copy';
 
-interface Props { locale: Locale }
-const { locale } = Astro.props;
+interface Props { locale: Locale; coursePage?: boolean }
+const { locale, coursePage = false } = Astro.props;
+const action = coursePage ? 'course' : 'booking';
 ---
-<aside class="mobile-cta" aria-label={uiCopy.bookNail[locale]}>
+<aside class="mobile-cta" aria-label={(coursePage ? uiCopy.askCourse : uiCopy.bookNail)[locale]}>
   <div class="mobile-cta-info">
-    <strong>{uiCopy.mobileCtaTitle[locale]}</strong>
+    <strong>{(coursePage ? uiCopy.learn : uiCopy.mobileCtaTitle)[locale]}</strong>
     <span>{STUDIO_INFO.hoursDisplay} · <span lang="vi" translate="no">Chùa Bộc</span></span>
   </div>
-  <a class="btn btn-primary" href="#booking" data-dialog="booking-dialog">{uiCopy.book[locale]} <span aria-hidden="true">↗</span></a>
+  <a class="btn btn-primary" href={`#${action}`} data-dialog={`${action}-dialog`}>{(coursePage ? uiCopy.askCourse : uiCopy.book)[locale]} <span aria-hidden="true">↗</span></a>
 </aside>

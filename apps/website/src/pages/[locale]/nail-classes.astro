@@ -1,0 +1,14 @@
+---
+import type { GetStaticPaths } from 'astro';
+import CoursePage from '../../components/CoursePage.astro';
+import { STUDIO_INFO } from '../../data/business';
+import type { Locale } from '../../data/types';
+
+export const getStaticPaths = (() =>
+  STUDIO_INFO.locales.filter(locale => locale !== 'vi').map(locale => ({ params: { locale }, props: { locale } }))
+) satisfies GetStaticPaths;
+
+interface Props { locale: Exclude<Locale, 'vi'> }
+const { locale } = Astro.props;
+---
+<CoursePage locale={locale} />

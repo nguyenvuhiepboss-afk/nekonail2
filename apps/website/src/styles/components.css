@@ -85,11 +85,12 @@ dialog .social-links, .channel-fallback .social-links { margin-top: 1rem; }
 .price-lightbox img { width: 100%; max-height: calc(100dvh - 6.5rem); object-fit: contain; }
 .price-lightbox { width: min(calc(100% - 2rem), 53rem); padding-top: 3.8rem; }
 .price-side { display: grid; gap: 1rem; }
-.course-hero { padding: var(--section) 0; align-items: stretch; }
+.course-hero { padding: var(--section) 0; align-items: center; }
 .course-hero .section-lead { margin-bottom: 1rem; }
-.photo-slot { display: grid; place-content: center; min-height: 13rem; padding: 1.2rem; text-align: center; color: var(--muted); border: 1px dashed var(--border-ui-on-rose); }
+.photo-slot { display: grid; place-content: center; aspect-ratio: 4 / 3; padding: 1.2rem; text-align: center; color: var(--muted); border: 1px dashed var(--border-ui-on-rose); }
 .photo-slot strong { color: var(--accent); }
-.course-hero .photo-slot { min-height: 18rem; }
+.course-hero .photo-slot { aspect-ratio: 1.22; }
+.course-hero .text-link, .course-contact { display: inline-flex; align-items: center; gap: .35em; min-height: 44px; }
 .step-list { list-style-position: inside; padding: 0; margin: 0; }
 .step-list li::marker { color: var(--accent); font-weight: 600; }
 .step-list h3 { display: inline; }

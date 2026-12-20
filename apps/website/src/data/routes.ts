@@ -22,24 +22,32 @@ export const SALON_LOCALE_ROUTES: Record<Locale, string> = {
   ja: ROUTES.salonJa,
 };
 
+export const COURSE_LOCALE_ROUTES: Record<Locale, string> = {
+  vi: ROUTES.courses,
+  en: '/en/nail-classes/',
+  ko: '/ko/nail-classes/',
+  ja: '/ja/nail-classes/',
+};
+
 export interface HreflangAlternate {
   hreflang: Locale | 'x-default';
   href: string;
 }
 
-/**
- * Bidirectional hreflang cluster strictly for the 4 truly equivalent salon pages.
- * x-default points to the English international landing page for unmatched locales.
- */
-export const SALON_HREFLANG_ALTERNATES: readonly HreflangAlternate[] = [
-  { hreflang: 'vi', href: `${SITE_ORIGIN}${SALON_LOCALE_ROUTES.vi}` },
-  { hreflang: 'en', href: `${SITE_ORIGIN}${SALON_LOCALE_ROUTES.en}` },
-  { hreflang: 'ko', href: `${SITE_ORIGIN}${SALON_LOCALE_ROUTES.ko}` },
-  { hreflang: 'ja', href: `${SITE_ORIGIN}${SALON_LOCALE_ROUTES.ja}` },
-  { hreflang: 'x-default', href: `${SITE_ORIGIN}${SALON_LOCALE_ROUTES.en}` },
-];
+function hreflangAlternates(routes: Record<Locale, string>): readonly HreflangAlternate[] {
+  return [
+    { hreflang: 'vi', href: absoluteUrl(routes.vi) },
+    { hreflang: 'en', href: absoluteUrl(routes.en) },
+    { hreflang: 'ko', href: absoluteUrl(routes.ko) },
+    { hreflang: 'ja', href: absoluteUrl(routes.ja) },
+    { hreflang: 'x-default', href: absoluteUrl(routes.en) },
+  ];
+}
 
-export const SALON_CLUSTER_PATHS = new Set<string>(Object.values(SALON_LOCALE_ROUTES));
+export const SALON_HREFLANG_ALTERNATES = hreflangAlternates(SALON_LOCALE_ROUTES);
+const COURSE_HREFLANG_ALTERNATES = hreflangAlternates(COURSE_LOCALE_ROUTES);
+export const SALON_CLUSTER_PATHS = new Set(Object.values(SALON_LOCALE_ROUTES));
+export const COURSE_CLUSTER_PATHS = new Set(Object.values(COURSE_LOCALE_ROUTES));
 
 export const NAV_ITEMS = [
   { key: 'mau-nail', href: '/#mau-nail' },
@@ -63,7 +71,9 @@ export function articleUrl(slug: string): string {
 
 export function getHreflangForPath(pathname: string): readonly HreflangAlternate[] {
   const normalized = pathname.endsWith('/') ? pathname : `${pathname}/`;
-  return SALON_CLUSTER_PATHS.has(normalized) ? SALON_HREFLANG_ALTERNATES : [];
+  if (SALON_CLUSTER_PATHS.has(normalized)) return SALON_HREFLANG_ALTERNATES;
+  if (COURSE_CLUSTER_PATHS.has(normalized)) return COURSE_HREFLANG_ALTERNATES;
+  return [];
 }
 
 /**
@@ -74,6 +84,9 @@ export function getLocaleSwitchHref(currentPath: string, targetLocale: Locale): 
   const normalized = currentPath.endsWith('/') ? currentPath : `${currentPath}/`;
   if (SALON_CLUSTER_PATHS.has(normalized)) {
     return SALON_LOCALE_ROUTES[targetLocale];
+  }
+  if (COURSE_CLUSTER_PATHS.has(normalized)) {
+    return COURSE_LOCALE_ROUTES[targetLocale];
   }
   if (targetLocale === 'vi') {
     return currentPath;

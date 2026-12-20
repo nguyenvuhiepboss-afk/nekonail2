@@ -1,17 +1,17 @@
 ---
-import type { FaqItem } from '../data/types';
+import type { FaqItem, Locale } from '../data/types';
 import SocialLinks from './SocialLinks.astro';
 
-interface Props { items: readonly FaqItem[] }
-const { items } = Astro.props;
+interface Props { items: readonly FaqItem[]; locale?: Locale }
+const { items, locale = 'vi' } = Astro.props;
 ---
 <div class="faq-grid">
   {items.map(item => (
     <details>
-      <summary>{item.question.vi}</summary>
+      <summary>{item.question[locale]}</summary>
       <div class="faq-answer">
-        <p>{item.answer.vi}</p>
-        {item.showBookingChips && <SocialLinks variant="chips" />}
+        <p>{item.answer[locale]}</p>
+        {item.showBookingChips && <SocialLinks variant="chips" locale={locale} />}
       </div>
     </details>
   ))}

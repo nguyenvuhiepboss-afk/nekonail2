@@ -22,7 +22,7 @@ Triển khai theo mục 9 của `operations/dac-ta-ky-thuat-website-neko-nail.md
 | `list_designs` | `style?`, `locale?` | `GALLERY_LOOKS` (6 mẫu đúng thứ tự 1..6) |
 | `list_articles` | `category?`, `locale?` | `/data/articles.json` (chỉ `published`) |
 | `get_article` | `slug`, `locale?` | `/data/articles.json` (chỉ `published`) |
-| `get_course_overview` | `locale?` | `COURSE_OVERVIEW` (liệt kê `pendingFields`, không bịa học phí) |
+| `get_course_overview` | `locale?` | `COURSE_OVERVIEW`, URL trang học theo ngôn ngữ, các mục lịch học còn chờ và kênh tư vấn |
 | `get_booking_links` | `locale?`, `designId?` | `BOOKING_CHANNELS` (1. Facebook, 2. Instagram, 3. Threads) |
 
 ### Nhóm 2: Ghi & quản trị (bắt buộc Bearer token, fail-closed)
@@ -31,6 +31,12 @@ Triển khai theo mục 9 của `operations/dac-ta-ky-thuat-website-neko-nail.md
 |---|---|---|
 | `create_article_draft` | `Authorization: Bearer <MCP_ADMIN_TOKEN>` | Ép `status: "draft"`, escape YAML bằng `JSON.stringify`, khóa đường dẫn `apps/website/src/content/articles/<locale>/<slug>.md`. Ưu tiên `env.DB` (D1), tiếp theo `env.GITHUB_TOKEN` + `env.GITHUB_REPO` (timeout 10s), nếu chưa cấu hình thì trả `{ persisted: false, storageConfigured: false, markdown }`. |
 | `update_studio_data` | `Authorization: Bearer <MCP_ADMIN_TOKEN>` | Kiểm tra `section`, chặn khóa `__proto__`/`constructor`/`prototype`, lưu đề xuất `pending_review` vào D1 nếu có binding `DB` (không ghi đè trực tiếp file tĩnh production). |
+
+Trường `changes` của `update_studio_data` nhận các đề xuất sau.
+
+- `course` nhận số nguyên dương cho `sessionCount`, `sessionDuration` (phút), `classSize`. `schedule`, `trialPolicy` và `deferralPolicy` dùng văn bản cho đủ `vi/en/ko/ja` (tối đa 500 ký tự mỗi bản).
+- `note` nhận `text` (tối đa 1.000 ký tự) và `locale` tùy chọn trong bốn ngôn ngữ.
+- `social` nhận URL HTTPS theo các khóa `facebook`, `instagram`, `threads` và `tiktok`.
 
 ## Cấu hình Cloudflare Secrets & Bindings
 

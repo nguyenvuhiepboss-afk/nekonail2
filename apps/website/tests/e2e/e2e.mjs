@@ -52,10 +52,19 @@ if (!AXE_PATH) throw new Error('axe.min.js not found');
 const { chromium } = require(PLAYWRIGHT_PATH);
 
 const VIEWPORTS = [320, 390, 430, 768, 1440];
+const COURSE_ROUTES = {
+  vi: '/dao-tao-nail-ha-noi/',
+  en: '/en/nail-classes/',
+  ko: '/ko/nail-classes/',
+  ja: '/ja/nail-classes/',
+};
+const TIKTOK_URL = 'https://www.tiktok.com/@neko.nail';
+const SITE_ORIGIN = 'https://nekonail.vn';
+
 const ALL_ROUTES = [
   '/',
   '/lam-nail-chua-boc/',
-  '/dao-tao-nail-ha-noi/',
+  ...Object.values(COURSE_ROUTES),
   '/lien-he/',
   '/cam-nang/',
   '/cam-nang/hoc-nail-tu-so-0/',
@@ -179,8 +188,66 @@ async function main() {
   });
 
   try {
+    await runCheck('Localized courses', 'Static locale links, empty image slots, consulting channels and structured data', async () => {
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        const sitemap = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+
+        for (const [locale, route] of Object.entries(COURSE_ROUTES)) {
+          const response = await page.goto(`${baseUrl}${route}`);
+          assert.equal(response.status(), 200, route);
+          assert.doesNotMatch(await response.text(), /học phí|tuition|수강료|수업료|受講料|学費|—/i, route);
+          assert.equal(await page.locator('html').getAttribute('lang'), locale);
+          assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), SITE_ORIGIN + route);
+          assert.ok(sitemap.includes(`<loc>${SITE_ORIGIN}${route}</loc>`), route);
+          for (const [language, href] of Object.entries(COURSE_ROUTES)) {
+            assert.equal(await page.locator(`.locale-switcher a[hreflang="${language}"]`).getAttribute('href'), href);
+            assert.equal(await page.locator(`link[hreflang="${language}"]`).getAttribute('href'), SITE_ORIGIN + href);
+          }
+
+          const slots = page.locator('main .photo-slot');
+          assert.equal(await slots.count(), 3);
+          assert.equal(await slots.locator('img').count(), 0);
+          assert.equal(await slots.first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(239, 225, 217)');
+
+          const cta = page.locator('main [data-dialog="course-dialog"]').first();
+          await cta.focus();
+          await cta.press('Enter');
+          const dialog = page.locator('#course-dialog[open]');
+          await dialog.waitFor();
+          assert.deepEqual(await dialog.locator('.social-cards a').evaluateAll(links => links.map(link => link.href)), EXPECTED_CHANNELS);
+          await page.keyboard.press('Escape');
+
+          const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())['@graph'];
+          const salon = graph.find(node => node['@type'] === 'NailSalon');
+          assert.ok(salon.sameAs.includes(TIKTOK_URL));
+          assert.equal(salon.hasOfferCatalog, undefined);
+        }
+
+        await page.goto(baseUrl);
+        assert.equal(await page.locator('main a[href*="tiktok.com"]').getAttribute('href'), TIKTOK_URL);
+        const hero = page.locator('.hero-photo');
+        assert.match(await hero.getAttribute('alt'), /xoắn/);
+        await page.goto(`${baseUrl}/lam-nail-chua-boc/`);
+        const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())['@graph'];
+        const salon = graph.find(node => node['@type'] === 'NailSalon');
+        const offers = salon.hasOfferCatalog.itemListElement.flatMap(group => group.itemListElement);
+        assert.equal(offers.length, 17);
+        for (const { priceSpecification } of offers) {
+          assert.equal(priceSpecification.priceCurrency, 'VND');
+          assert.ok(priceSpecification.unitText);
+          assert.ok(Number.isFinite(priceSpecification.price) ||
+            (priceSpecification.minPrice > 0 && priceSpecification.maxPrice >= priceSpecification.minPrice));
+        }
+        return 'Verified VI/EN/KO/JA, keyboard CTA with CSP enforced, TikTok, hero alt and 17 service offers';
+      } finally {
+        await context.close();
+      }
+    });
+
     // 1. Viewports 320/390/430/768/1440px for all routes
-    await runCheck('1. Viewports & Responsive', 'All 11 routes x 5 viewports: no horizontal overflow, mobile-cta < 48rem only, no broken images/errors', async () => {
+    await runCheck('1. Viewports & Responsive', `All ${ALL_ROUTES.length} routes x ${VIEWPORTS.length} viewports: no horizontal overflow, mobile CTA visibility, no broken images/errors`, async () => {
       const issues = [];
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
@@ -288,7 +355,7 @@ async function main() {
 
       await context.close();
       assert.equal(issues.length, 0, issues.join('\n'));
-      return `55 checks (11 routes x 5 viewports) passed with 0 overflow, 0 broken images, correct <48rem mobile-cta visibility`;
+      return `${ALL_ROUTES.length * VIEWPORTS.length} checks (${ALL_ROUTES.length} routes x ${VIEWPORTS.length} viewports) passed with 0 overflow, 0 broken images, correct <48rem mobile-cta visibility`;
     });
 
     // 2. No-JS scenario
@@ -315,6 +382,18 @@ async function main() {
       const enRows = await page.locator('table.price-table tbody tr').count();
       assert.equal(enRows, 17, `Expected 17 EN price rows, got ${enRows}`);
 
+      // Traverse all course locales and open their contact fallback without JS.
+      await page.locator(`.site-nav a[href="${COURSE_ROUTES.en}"]`).click();
+      await page.waitForURL(`**${COURSE_ROUTES.en}`);
+      for (const [locale, route] of Object.entries(COURSE_ROUTES)) {
+        await page.locator(`.locale-switcher a[hreflang="${locale}"]`).click();
+        await page.waitForURL(`**${route}`);
+        await page.locator('main a[href="#course"]').first().click();
+        const fallback = page.locator('#course:target .social-cards a');
+        assert.deepEqual(await fallback.evaluateAll(links => links.map(link => link.href)), EXPECTED_CHANNELS);
+        assert.ok(await fallback.first().isVisible(), `Course contact fallback hidden on ${route}`);
+      }
+
       // Courses, Contact, Blog, KO, JA
       for (const route of ['/dao-tao-nail-ha-noi/', '/lien-he/', '/cam-nang/', '/ko/hanoi-nail-salon/', '/ja/hanoi-nail-salon/']) {
         const res = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
@@ -340,7 +419,7 @@ async function main() {
     });
 
     // 4. Accessibility with axe-core
-    await runCheck('4. Accessibility (axe-core)', 'Scan all 11 routes for WCAG violations (0 critical/serious)', async () => {
+    await runCheck('4. Accessibility (axe-core)', `Scan all ${ALL_ROUTES.length} routes for WCAG violations (0 critical/serious)`, async () => {
       const axeSource = fs.readFileSync(AXE_PATH, 'utf8');
       const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
@@ -371,7 +450,7 @@ async function main() {
       await context.close();
       assert.equal(seriousOrCritical.length, 0, seriousOrCritical.join('\n'));
       const extra = minorOrModerate.length > 0 ? `; moderate/minor: ${minorOrModerate.join(' | ')}` : '';
-      return `0 critical/serious violations across 11 routes${extra}`;
+      return `0 critical/serious violations across ${ALL_ROUTES.length} routes${extra}`;
     });
 
     // 5. Interactive UI flows
@@ -563,10 +642,14 @@ async function main() {
       assert.deepEqual(webSite?.inLanguage, ['vi', 'en', 'ko', 'ja']);
       assert.equal(salon?.openingHoursSpecification?.closes, '19:30');
       assert.ok(salon?.hasMap, 'NailSalon missing hasMap');
-      assert.equal(salon?.hasOfferCatalog?.itemListElement?.length, 4, 'OfferCatalog should have 4 groups');
+      assert.equal(salon?.hasOfferCatalog, undefined, 'Home should keep service pricing on the menu');
+      assert.equal(salon?.priceRange, undefined, 'Home should keep service pricing on the menu');
 
       const pricingHtml = await (await fetch(`${baseUrl}/lam-nail-chua-boc/`)).text();
       const pricingGraph = parseGraph(pricingHtml);
+      const pricingSalon = pricingGraph.find(n => n['@type'] === 'NailSalon');
+      assert.equal(pricingSalon?.hasOfferCatalog?.itemListElement?.length, 4, 'OfferCatalog should have 4 groups');
+      assert.equal(pricingSalon?.priceRange, '1.000đ - 200.000đ');
       assert.ok(pricingGraph.some(n => n['@type'] === 'BreadcrumbList'), 'Pricing page missing BreadcrumbList');
 
       const postHtml = await (await fetch(`${baseUrl}/cam-nang/hoc-nail-tu-so-0/`)).text();
