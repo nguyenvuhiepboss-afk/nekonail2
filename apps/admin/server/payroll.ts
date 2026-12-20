@@ -47,7 +47,8 @@ export async function payroll(
         SELECT id FROM salary_history WHERE staff_id = u.id AND effective_from <= ?2
         ORDER BY effective_from DESC LIMIT 1
       )
-      WHERE (?3 IS NULL OR u.id = ?3)
+      WHERE u.is_service_account = 0
+        AND (?3 IS NULL OR u.id = ?3)
         AND ((u.role = 'staff' AND u.is_active = 1) OR e.staff_id IS NOT NULL
           OR p.staff_id IS NOT NULL OR (?4 = 1 AND s.basis = 'month' AND u.is_active = 1))
     )

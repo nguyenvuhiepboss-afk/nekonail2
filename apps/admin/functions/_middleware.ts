@@ -1,10 +1,13 @@
 import { handleAdminRequest } from '../server/api.ts';
 import { idPattern } from '../server/http.ts';
 import { googleDriveImages, r2PreviewImages } from '../server/images.ts';
+import { handleMcpRequest } from '../server/mcp.ts';
 
 interface Env {
   DB?: D1Database;
   ADMIN_PHASE2_DEMO?: string;
+  MCP_ENABLED?: string;
+  APP_ENV?: string;
   PREVIEW_BILL_IMAGES?: R2Bucket;
   BILL_IMAGE_BACKEND?: string;
   DRIVE_BILL_FOLDER_ID?: string;
@@ -28,6 +31,13 @@ function previewImageStore(env: Env) {
 }
 
 export const onRequest: PagesFunction<Env> = ({ request, env, next }) => {
+  const path = new URL(request.url).pathname.replace(/\/$/, '');
+  if (path === '/mcp') {
+    return handleMcpRequest(request, env.DB, {
+      enabled: env.MCP_ENABLED === '1',
+      env: env.APP_ENV,
+    });
+  }
   const phase2 = env.ADMIN_PHASE2_DEMO === '1';
   return handleAdminRequest(
     request,

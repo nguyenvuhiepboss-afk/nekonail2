@@ -14,9 +14,9 @@ type NewBill = {
   paymentMethod: 'cash' | 'bank_transfer'; uploadKeys: string[];
 };
 
-const preservesAdmin = `(role <> 'admin' OR is_active = 0
+const preservesAdmin = `(role <> 'admin' OR is_active = 0 OR is_service_account = 1
   OR (coalesce(?, role) = 'admin' AND coalesce(?, is_active) = 1)
-  OR EXISTS (SELECT 1 FROM users other WHERE other.id <> users.id AND other.role = 'admin' AND other.is_active = 1))`;
+  OR EXISTS (SELECT 1 FROM users other WHERE other.id <> users.id AND other.role = 'admin' AND other.is_active = 1 AND other.is_service_account = 0))`;
 const activeAdmin = "EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)";
 const ownAttempt = 'EXISTS (SELECT 1 FROM mutation_keys WHERE id = ?)';
 
@@ -137,7 +137,7 @@ export class AdminMutations {
     const uploadKeys = JSON.stringify(input.uploadKeys);
     const result = await this.execute('bill.create', 'bill', input.appointmentId, id, input, [
       `EXISTS (SELECT 1 FROM appointments WHERE id = ? AND status = 'active' AND deposit_vnd <= ?)
-       AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1)
+       AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0)
        AND NOT EXISTS (SELECT 1 FROM bills WHERE appointment_id = ? AND status IN ('pending', 'approved'))
        AND NOT EXISTS (SELECT 1 FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)))`,
       input.appointmentId, input.totalAmountVnd, input.staffId, input.appointmentId, uploadKeys,
@@ -163,7 +163,7 @@ export class AdminMutations {
         fields: { totalAmountVnd: 'Tiền cọc vượt tổng bill mẫu.' },
       });
     }
-    if (!(await this.query(['SELECT id FROM users WHERE id = ? AND is_active = 1', input.staffId]).first())) invalid('staffId');
+    if (!(await this.query(['SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0', input.staffId]).first())) invalid('staffId');
     if (await this.query([`SELECT id FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)) LIMIT 1`,
       uploadKeys]).first()) reused();
     changed();
