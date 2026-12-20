@@ -48,6 +48,27 @@ test('login gates API, private assets, and bill images before business dispatch'
   }
 });
 
+test('login branding loads before sign-in while other assets remain protected', async (t) => {
+  const { request } = configure(t);
+  const page = await (await request('/login')).text();
+  assert.match(page, /<img[^>]+src="\/admin-icons\/neko-wordmark\.png"[^>]+alt="Neko Nail"/);
+  assert.match(page, /rel="icon"[^>]+href="\/favicon\.ico"/);
+  assert.match(page, /rel="apple-touch-icon"[^>]+href="\/apple-touch-icon\.png"/);
+
+  for (const path of ['/admin-icons/neko-wordmark.png', '/favicon.ico',
+    '/admin-icons/favicon-16.png', '/admin-icons/favicon-32.png', '/apple-touch-icon.png']) {
+    assert.equal(await (await request(path)).text(), 'shell', path);
+    const head = await request(path, { method: 'HEAD' });
+    assert.equal(head.status, 200, path);
+    assert.equal(await head.text(), '', path);
+    assert.equal((await request(path, { method: 'POST' })).status, 401, path);
+  }
+  for (const path of ['/admin-icons/neko-wordmark.png/extra', '/admin-icons/neko-192.png',
+    '/manifest.webmanifest', '/assets/index.js']) {
+    assert.equal((await request(path)).status, 401, path);
+  }
+});
+
 test('form login sets a fresh host-only cookie, stores only its digest, and logout revokes it', async (t) => {
   const { request, sqlite } = configure(t);
   const before = await signIn(request, {}, {}, '/login');

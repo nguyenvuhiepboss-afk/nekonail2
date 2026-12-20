@@ -13,6 +13,15 @@ export interface AdminRequestOptions extends Phase2Options {
   minPasswordLength?: number;
 }
 
+const loginAssets = new Set([
+  '/login.css',
+  '/admin-icons/neko-wordmark.png',
+  '/favicon.ico',
+  '/admin-icons/favicon-16.png',
+  '/admin-icons/favicon-32.png',
+  '/apple-touch-icon.png',
+]);
+
 function hasMcpBearerHeader(request: Request): boolean {
   const auth = request.headers.get('Authorization');
   if (!auth) return false;
@@ -53,7 +62,7 @@ export async function handleAdminRequest(
       return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
     if (isLoginPage && isRead) return loginPage(200, '', undefined, url.searchParams.get('reason') === 'password-changed');
-    if (url.pathname === '/login.css' && isRead) return next();
+    if (isRead && loginAssets.has(url.pathname)) return next();
 
     if ((isLoginPage || loginApi || logoutApi) && request.method !== 'POST') {
       const allow = isLoginPage ? 'GET, HEAD, POST' : 'POST';

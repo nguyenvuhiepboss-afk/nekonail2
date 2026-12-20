@@ -110,23 +110,19 @@ small {
 }
 .brand {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
   font-weight: 800;
   letter-spacing: 0.04em;
   font-size: 14px;
 }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 13px;
-  background: var(--accent);
-  color: var(--light);
-  font-family: Georgia, serif;
-  font-size: 22px;
-  line-height: 1;
+.brand img {
+  display: block;
+  width: 146px;
+  max-width: 100%;
+  height: auto;
 }
 .avatar {
   width: 38px;
@@ -580,6 +576,9 @@ small {
   }
   .sidebar .brand {
     margin: 0 10px 35px;
+  }
+  .sidebar .brand img {
+    width: 156px;
   }
   .side-nav {
     display: grid;

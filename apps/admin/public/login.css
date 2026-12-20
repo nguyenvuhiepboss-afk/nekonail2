@@ -25,24 +25,20 @@ main {
 }
 .brand {
   display: flex;
-  align-items: center;
-  gap: .625rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .25rem;
   font-size: .875rem;
   font-weight: 800;
   letter-spacing: .04em;
 }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 13px;
-  background: #702f3d;
-  color: #fbf5ef;
-  font: bold 1.375rem/1 Georgia, serif;
+.brand img {
+  display: block;
+  width: 11.375rem;
+  max-width: 100%;
+  height: auto;
 }
 .brand small {
-  display: block;
   color: #66554e;
 }
 h1 {

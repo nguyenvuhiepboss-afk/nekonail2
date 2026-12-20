@@ -16,13 +16,17 @@ export function loginPage(status = 200, code = '', headers?: HeadersInit, passwo
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Đăng nhập · Neko Nail</title>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
+  <link rel="icon" type="image/png" sizes="16x16" href="/admin-icons/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/admin-icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/login.css">
 </head>
 <body>
   <main>
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">N</span>
-      <span>NEKO NAIL<small>QUẢN LÝ CỬA HÀNG</small></span>
+      <img src="/admin-icons/neko-wordmark.png" width="520" height="100" alt="Neko Nail">
+      <small>QUẢN LÝ CỬA HÀNG</small>
     </div>
     <h1>Đăng nhập</h1>
     ${message ? `<p class="notice error" role="alert">${message}</p>` : ''}

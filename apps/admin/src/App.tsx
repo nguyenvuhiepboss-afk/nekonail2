@@ -87,18 +87,13 @@ function Nav({
 export function Brand({ desktop }: { desktop?: boolean }) {
   return (
     <div className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        N
-      </span>
-      <span>
-        NEKO NAIL
-        {desktop && (
-          <>
-            <br />
-            <small>QUẢN LÝ CỬA HÀNG</small>
-          </>
-        )}
-      </span>
+      <img
+        src="/admin-icons/neko-wordmark.png"
+        width={520}
+        height={100}
+        alt="Neko Nail"
+      />
+      {desktop && <small>QUẢN LÝ CỬA HÀNG</small>}
     </div>
   );
 }
