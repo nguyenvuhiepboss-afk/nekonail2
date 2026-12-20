@@ -68,3 +68,7 @@ Hai khách c1,c2 cùng tên Mẫu, khác số. Lịch a1,a2 của c1 cùng ngày
 2. Kiểm tra nhập nhanh giờ và tiền, tìm, sửa, hủy, lưu kép, tải lại, lọc và duyệt liên tiếp từ Hôm nay. Hai máy cùng duyệt chỉ sinh một sự kiện. Hủy lịch đồng thời tạo bill không phá bất biến. Ngắt sau ảnh đầu và sau khi Drive nhận nhưng D1 chưa ghi, thử lại phải còn đúng một bill và hai ảnh. Thử quyền chéo cả ảnh và CSV.
 3. Đối chiếu tổng theo bộ ca mục 7, trùng tên, +84 và 0, lịch sử hủy, giao ngày, tuần qua tháng, duyệt muộn, đổi tỷ lệ giữa kỳ, khóa tài khoản và đổi phiên. Đánh dấu giả định mục 6 chưa duyệt.
 4. Rà mã độc lập, thử Android, PWA và bàn phím Safari iPhone thật tại ghi lịch, sửa lịch và ghi bill. Ghi thiết bị, phiên bản, commit, kết quả, lỗi và phương án quay lại. Phục hồi D1 và ảnh ở môi trường cách ly, kiểm số lượng, tổng và liên kết. Chỉ phát hành khi được phép.
+
+## Tài liệu liên quan (đề xuất chưa triển khai)
+
+- [Thiết kế kỹ thuật tích hợp MCP (ADR-001)](mcp-design.md): kiến trúc điểm cuối `/mcp` Streamable HTTP không trạng thái, tách biệt hoàn toàn khỏi cookie `__Host-neko_admin`, danh sách scope/tool/resource và lộ trình triển khai. Chưa triển khai mã nguồn.
