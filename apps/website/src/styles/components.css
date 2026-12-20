@@ -2,6 +2,8 @@
 .eyebrow:lang(ko), .eyebrow:lang(ja) { letter-spacing: normal; }
 .eyebrow + :is(h1, h2, h3) { margin-block-start: var(--eyebrow-gap); }
 .cat-mark { flex: none; color: var(--accent); }
+.hero-title-end { white-space: nowrap; }
+.hero-title-end > .cat-mark { margin-inline-start: 6px; vertical-align: middle; }
 .heading-with-cat { text-wrap: balance; }
 .heading-with-cat > span { white-space: nowrap; }
 .heading-with-cat .cat-mark { margin-inline-start: .1em; vertical-align: middle; }
@@ -127,6 +129,7 @@ dialog .social-links, .channel-fallback .social-links { margin-top: 1rem; }
 }
 @media (min-width: 48rem) {
   .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr); gap: clamp(1.5rem, 3.2vw, 3.2rem); }
+  .hero-title-end > .cat-mark { width: 28px; height: 28px; margin-inline-start: 8px; }
   .hero-photo { aspect-ratio: 1.245; }
   .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .facts > div + div { border-left: 1px solid var(--rule); }

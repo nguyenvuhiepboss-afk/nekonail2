@@ -61,6 +61,12 @@ const COURSE_ROUTES = {
 const TIKTOK_URL = 'https://www.tiktok.com/@neko.nail';
 const FACEBOOK_URL = 'https://facebook.com/nekonailchuaboc';
 const SITE_ORIGIN = 'https://nekonail.vn';
+const HERO_HEADINGS = {
+  '/': 'Neko Nail',
+  '/en/hanoi-nail-salon/': 'A nail salon in Hanoi for your own style',
+  '/ko/hanoi-nail-salon/': '하노이에서 만나는 나만의 네일',
+  '/ja/hanoi-nail-salon/': 'ハノイで自分らしいネイルを',
+};
 
 const ALL_ROUTES = [
   '/',
@@ -203,10 +209,11 @@ async function main() {
         });
 
         for (const route of ALL_ROUTES) {
-          for (const width of [320, 1440]) {
+          for (const width of HERO_HEADINGS[route] ? VIEWPORTS : [320, 1440]) {
             await page.setViewportSize({ width, height: 900 });
             const response = await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded' });
             assert.equal(response.status(), 200, route);
+            await page.evaluate(() => document.fonts.ready);
             const where = `${route} @${width}px`;
             const metrics = await page.evaluate(() => {
               const facebookLinks = [...document.querySelectorAll('a[href]')].filter(link =>
@@ -228,7 +235,7 @@ async function main() {
                 galleryGap: document.querySelector('#gallery-title')?.previousElementSibling?.classList.contains('eyebrow'),
                 footerTxt: [...document.querySelectorAll('footer a')].some(link => new URL(link.href).pathname.endsWith('.txt')),
                 catSizes: cats.map(cat => cat.getBoundingClientRect().width),
-                catsDecorative: cats.every(cat => cat.getAttribute('aria-hidden') === 'true'),
+                catsDecorative: cats.every(cat => cat.getAttribute('aria-hidden') === 'true' && cat.getAttribute('focusable') === 'false'),
                 bodySize: parseFloat(body.fontSize),
                 h1Size: parseFloat(h1.fontSize),
                 h1Leading: parseFloat(h1.lineHeight) / parseFloat(h1.fontSize),
@@ -245,6 +252,18 @@ async function main() {
             }
             if (metrics.footerTxt) issues.push(`${where} .txt linked in footer`);
             const expectedSizes = route === '/' ? [28, 22, 20] : [20];
+            if (HERO_HEADINGS[route]) {
+              const size = width < 768 ? 24 : 28;
+              expectedSizes.unshift(size);
+              const heading = page.getByRole('heading', { level: 1, name: HERO_HEADINGS[route], exact: true });
+              const cat = heading.locator('.cat-mark');
+              const headingBox = await heading.count() === 1 ? await heading.boundingBox() : null;
+              const catBox = await cat.count() === 1 ? await cat.boundingBox() : null;
+              if (!headingBox || !catBox || catBox.height !== size || catBox.x < headingBox.x ||
+                catBox.x + catBox.width > headingBox.x + headingBox.width) {
+                issues.push(`${where} Hero icon size or alignment`);
+              }
+            }
             if (!metrics.catsDecorative || String(metrics.catSizes) !== String(expectedSizes)) {
               issues.push(`${where} decorative cat sizes: ${metrics.catSizes.join(', ')}px`);
             }

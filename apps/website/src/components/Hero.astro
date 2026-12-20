@@ -5,13 +5,14 @@ import { HERO_LOOK } from '../data/gallery';
 import { ROUTES } from '../data/routes';
 import { heroSizes, heroWidths, lookImages } from '../lib/images';
 import { uiCopy } from '../lib/ui-copy';
+import CatMark from './CatMark.astro';
 import CopyAddress from './CopyAddress.astro';
 import SocialLinks from './SocialLinks.astro';
 ---
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-copy">
     <p class="eyebrow">{uiCopy.eyebrow.vi}</p>
-    <h1 id="hero-title">Neko <em>Nail</em></h1>
+    <h1 id="hero-title">Neko <span class="hero-title-end"><em>Nail</em><CatMark size={24} /></span></h1>
     <p class="hero-tagline">{STUDIO_INFO.tagline.vi}</p>
     <p class="intro">{uiCopy.intro.vi}</p>
     <div class="actions">
