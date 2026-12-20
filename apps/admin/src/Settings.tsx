@@ -141,6 +141,29 @@ export default function Settings({
   );
 }
 
+const defaultMinPasswordLength = 15;
+const minPreviewPasswordLength = 9;
+const maxPasswordBytes = 256;
+
+// TEMPORARY (Preview only): only honor VITE_PASSWORD_MIN_LENGTH < 15 when VITE_APP_ENV === 'preview'.
+// Restore to 15 before Production.
+function resolveUiMinPasswordLength(): number {
+  const raw = import.meta.env.VITE_PASSWORD_MIN_LENGTH;
+  if (typeof raw !== 'string') return defaultMinPasswordLength;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return defaultMinPasswordLength;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < minPreviewPasswordLength || parsed > maxPasswordBytes) {
+    return defaultMinPasswordLength;
+  }
+  if (parsed < defaultMinPasswordLength && import.meta.env.VITE_APP_ENV !== 'preview') {
+    return defaultMinPasswordLength;
+  }
+  return parsed;
+}
+
+const minPasswordLength = resolveUiMinPasswordLength();
+
 function PasswordForm({ session }: { session: AdminReadSession }) {
   const action = useFormAction();
 
@@ -152,8 +175,8 @@ function PasswordForm({ session }: { session: AdminReadSession }) {
         const fields = new FormData(form);
         const current = String(fields.get('currentPassword') ?? '');
         const next = String(fields.get('newPassword') ?? '');
-        if ([...next].length < 15 || new TextEncoder().encode(next).length > 256) {
-          action.setError('Mật khẩu mới cần ít nhất 15 ký tự và tối đa 256 byte UTF-8.');
+        if ([...next].length < minPasswordLength || new TextEncoder().encode(next).length > maxPasswordBytes) {
+          action.setError(`Mật khẩu mới cần ít nhất ${minPasswordLength} ký tự và tối đa ${maxPasswordBytes} byte UTF-8.`);
           return;
         }
         if (current === next) {
@@ -187,7 +210,7 @@ function PasswordForm({ session }: { session: AdminReadSession }) {
       });
     }}>
       <p className="note" id="password-requirements">
-        Dùng ít nhất 15 ký tự và tối đa 256 byte UTF-8. Sau khi đổi, mọi thiết bị sẽ cần đăng nhập lại.
+        Dùng ít nhất {minPasswordLength} ký tự và tối đa {maxPasswordBytes} byte UTF-8. Sau khi đổi, mọi thiết bị sẽ cần đăng nhập lại.
       </p>
       <fieldset className="form-fields" disabled={action.busy}>
         <Field label="Mật khẩu hiện tại">

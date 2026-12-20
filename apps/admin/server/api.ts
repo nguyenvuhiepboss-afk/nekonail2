@@ -9,6 +9,10 @@ import { exportCsv } from './exports.ts';
 import { handlePhase3 } from './phase3.ts';
 import type { Phase2Options } from './phase2.ts';
 
+export interface AdminRequestOptions extends Phase2Options {
+  minPasswordLength?: number;
+}
+
 function hasMcpBearerHeader(request: Request): boolean {
   const auth = request.headers.get('Authorization');
   if (!auth) return false;
@@ -19,7 +23,7 @@ export async function handleAdminRequest(
   request: Request,
   db: AdminDatabase | undefined,
   next: () => Promise<Response>,
-  options: Phase2Options = {},
+  options: AdminRequestOptions = {},
 ): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/$/, '');
@@ -58,7 +62,7 @@ export async function handleAdminRequest(
     if (!db) throw new Error('D1 binding is required');
     const now = Math.floor((options.now?.() ?? new Date()).getTime() / 1000);
     if (isLoginPage || loginApi) {
-      const { cookie, userId } = await login(request, db, now, isLoginPage);
+      const { cookie, userId } = await login(request, db, now, isLoginPage, options.minPasswordLength);
       console.info(JSON.stringify({ event: 'admin_login', userId, requestId }));
       const headers = { 'Set-Cookie': cookie };
       return isLoginPage
@@ -86,7 +90,7 @@ export async function handleAdminRequest(
       if (request.method !== 'POST') {
         return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
       }
-      await changePassword(request, db, user.id, now);
+      await changePassword(request, db, user.id, now, options.minPasswordLength);
       console.info(JSON.stringify({ event: 'admin_password_changed', userId: user.id, requestId }));
       return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
     }

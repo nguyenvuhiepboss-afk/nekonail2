@@ -2,12 +2,15 @@ import { handleAdminRequest } from '../server/api.ts';
 import { idPattern } from '../server/http.ts';
 import { googleDriveImages, r2PreviewImages } from '../server/images.ts';
 import { handleMcpRequest } from '../server/mcp.ts';
+import { resolveMinPasswordLength } from '../server/password.ts';
 
 interface Env {
   DB?: D1Database;
   ADMIN_PHASE2_DEMO?: string;
   MCP_ENABLED?: string;
   APP_ENV?: string;
+  // TEMPORARY (Preview only): only honored below 15 when APP_ENV === 'preview'. Restore to 15 before Production.
+  PASSWORD_MIN_LENGTH?: string;
   PREVIEW_BILL_IMAGES?: R2Bucket;
   BILL_IMAGE_BACKEND?: string;
   DRIVE_BILL_FOLDER_ID?: string;
@@ -39,10 +42,11 @@ export const onRequest: PagesFunction<Env> = ({ request, env, next }) => {
     });
   }
   const phase2 = env.ADMIN_PHASE2_DEMO === '1';
+  const minPasswordLength = resolveMinPasswordLength(env.PASSWORD_MIN_LENGTH, env.APP_ENV);
   return handleAdminRequest(
     request,
     env.DB,
     () => next(),
-    { phase2, images: phase2 ? previewImageStore(env) : undefined },
+    { phase2, images: phase2 ? previewImageStore(env) : undefined, minPasswordLength },
   );
 };

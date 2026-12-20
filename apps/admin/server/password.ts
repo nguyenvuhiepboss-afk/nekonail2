@@ -7,11 +7,53 @@ const dummySalt = '0'.repeat(saltBytes * 2);
 const dummyDigest = '0'.repeat(keyBytes * 2);
 const encoder = new TextEncoder();
 
+export const DEFAULT_MIN_PASSWORD_LENGTH = 15;
+// TEMPORARY (Preview only): allow lowering min password length down to 9 when APP_ENV === 'preview'.
+// Must restore PASSWORD_MIN_LENGTH to 15 (or unset) and remove any Preview override before Production.
+export const MIN_PREVIEW_PASSWORD_LENGTH = 9;
+export const MAX_PASSWORD_BYTES = 256;
+
 export const usernamePattern = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 
-export function validPassword(value: unknown): value is string {
+export function parseMinPasswordLength(raw: unknown): number | null {
+  let parsed: number;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    parsed = Number(trimmed);
+  } else if (typeof raw === 'number') {
+    parsed = raw;
+  } else {
+    return null;
+  }
+  if (!Number.isSafeInteger(parsed) || parsed < MIN_PREVIEW_PASSWORD_LENGTH || parsed > MAX_PASSWORD_BYTES) {
+    return null;
+  }
+  return parsed;
+}
+
+export function resolveMinPasswordLength(raw: unknown, appEnv?: string): number {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return DEFAULT_MIN_PASSWORD_LENGTH;
+  }
+  const parsed = parseMinPasswordLength(raw);
+  if (parsed === null) return DEFAULT_MIN_PASSWORD_LENGTH;
+  // Fail closed: never allow lowering below 15 outside Preview.
+  if (parsed < DEFAULT_MIN_PASSWORD_LENGTH && appEnv !== 'preview') {
+    return DEFAULT_MIN_PASSWORD_LENGTH;
+  }
+  return parsed;
+}
+
+function effectiveMinPasswordLength(minLength: unknown): number {
+  const parsed = parseMinPasswordLength(minLength);
+  return parsed ?? DEFAULT_MIN_PASSWORD_LENGTH;
+}
+
+export function validPassword(value: unknown, minLength: number = DEFAULT_MIN_PASSWORD_LENGTH): value is string {
+  const min = effectiveMinPasswordLength(minLength);
   return typeof value === 'string' && value.isWellFormed() && !value.includes('\0')
-    && [...value].length >= 15 && encoder.encode(value).length <= 256;
+    && [...value].length >= min && encoder.encode(value).length <= MAX_PASSWORD_BYTES;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -51,8 +93,11 @@ async function derive(password: string, saltHex: string): Promise<Uint8Array<Arr
   return new Uint8Array(bits);
 }
 
-export async function hashPassword(password: string): Promise<string> {
-  if (!validPassword(password)) throw new Error('Password must have at least 15 characters and at most 256 UTF-8 bytes');
+export async function hashPassword(password: string, minLength: number = DEFAULT_MIN_PASSWORD_LENGTH): Promise<string> {
+  const min = effectiveMinPasswordLength(minLength);
+  if (!validPassword(password, min)) {
+    throw new Error(`Password must have at least ${min} characters and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes`);
+  }
   const salt = toHex(crypto.getRandomValues(new Uint8Array(saltBytes)));
   const key = await derive(password, salt);
   return ['pbkdf2-sha256', iterations, salt, toHex(key)].join('$');
