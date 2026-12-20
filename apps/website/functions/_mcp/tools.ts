@@ -168,7 +168,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'get_booking_links',
     title: 'Get direct booking links',
     description:
-      'Return the exact 3 direct booking channels in required order: Facebook Messenger, Instagram DM, and Threads. Optionally attach a referenced design.',
+      'Return the exact 3 booking channels in required order: the Facebook page, Instagram, and Threads. Optionally attach a referenced design.',
     access: 'public',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: {

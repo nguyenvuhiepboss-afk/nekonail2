@@ -6,6 +6,7 @@ import NailGallery from '../components/NailGallery.astro';
 import MapEmbed from '../components/MapEmbed.astro';
 import FaqList from '../components/FaqList.astro';
 import ArticleCard from '../components/ArticleCard.astro';
+import CatMark from '../components/CatMark.astro';
 import { STUDIO_INFO } from '../data/business';
 import { ROUTES } from '../data/routes';
 import type { FaqItem, LocalizedText } from '../data/types';
@@ -28,7 +29,7 @@ const articles = (await publishedArticles()).slice(0, 3);
     <NailGallery />
     <div class="two-columns main-section">
       <section class="panel panel-rose" aria-labelledby="course-title">
-        <p class="eyebrow">Học nail</p>
+        <p class="eyebrow eyebrow-with-cat"><span>Học nail</span><CatMark size={22} /></p>
         <h2 class="section-title" id="course-title">Học nail từ nền tảng.</h2>
         <p class="section-lead">Từ chăm sóc móng gọn gàng đến phối màu thạch và họa tiết riêng. Chọn hướng tự làm tại nhà hoặc định hướng theo nghề.</p>
         <div class="actions">

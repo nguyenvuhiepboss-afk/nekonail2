@@ -7,7 +7,7 @@ Nguồn copy: `src/i18n/index.ts`. Nguồn dữ kiện tiệm, giá, route: `src
 - Mỗi URL có đúng một H1, title và description riêng từ `copy[locale].pages[pageKey]`; OG dùng cùng nội dung. Canonical tuyệt đối trên `https://nekonail.vn` và giữ dấu `/` cuối.
 - Trang chủ VI dùng `pages.home`, trang dịch vụ VI và EN/KO/JA dùng `pages.salon`, bốn trang Học nail dùng `pages.course`, liên hệ dùng `pages.contact`, danh sách bài dùng `pages.blog`.
 - Bài viết dùng `title`, `description` từ frontmatter. Chỉ `status: published` được tạo route, đưa vào danh sách, snapshot MCP và sitemap. Không tự điền ngày xuất bản nếu thiếu.
-- Trang chủ thêm `<link rel="ai-catalog" href="/.well-known/ai-catalog.json">`. Chân trang liên kết `/llms.txt` và `/llms-full.txt`. Tệp xác minh TikTok trong `public/` giữ nguyên byte từ URL công khai cùng tên trên `nekonail.vn`.
+- Trang chủ thêm `<link rel="ai-catalog" href="/.well-known/ai-catalog.json">`. Hai tệp `/llms.txt` và `/llms-full.txt` vẫn truy cập được tại URL gốc. Tệp xác minh TikTok trong `public/` giữ nguyên byte từ URL công khai cùng tên trên `nekonail.vn`.
 
 ## JSON-LD @graph
 

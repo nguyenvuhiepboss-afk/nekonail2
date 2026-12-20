@@ -23,4 +23,4 @@ Sơn gel tập trung vào màu và độ bóng. Trải gel móng thật thêm l�
 | Giá công khai | 90.000đ/bộ | 20.000-50.000đ/bộ |
 | Lưu ý | Sơn gel trơn trên 3 màu: 100.000đ/bộ | Mức cụ thể tùy tình trạng và mẫu |
 
-Các mức trên lấy từ [bảng giá dịch vụ Neko Nail](/lam-nail-chua-boc/). Giá cuối cùng có thể thay đổi theo mẫu và chất liệu bạn chọn. Nếu chưa rõ nên chọn mục nào, hãy gửi [ảnh móng hiện tại và mẫu bạn thích](https://m.me/1172504779269989) để Neko tư vấn trước khi hẹn.
+Các mức trên lấy từ [bảng giá dịch vụ Neko Nail](/lam-nail-chua-boc/). Giá cuối cùng có thể thay đổi theo mẫu và chất liệu bạn chọn. Nếu chưa rõ nên chọn mục nào, hãy gửi ảnh móng hiện tại và mẫu bạn thích qua [Facebook của Neko](https://facebook.com/nekonailchuaboc) để Neko tư vấn trước khi hẹn.
