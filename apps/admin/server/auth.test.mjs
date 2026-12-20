@@ -200,3 +200,73 @@ test('signed-in Admin can change their password and every old session is revoked
   assert.equal((await signIn(request)).status, 401);
   assert.equal((await signIn(request, { password: newPassword })).status, 200);
 });
+
+test('default configuration rejects passwords shorter than 15 characters on login and password change', async (t) => {
+  const { request, sqlite } = configure(t);
+  for (const short of ['a'.repeat(8), 'b'.repeat(9), 'c'.repeat(14)]) {
+    const apiRes = await signIn(request, { password: short });
+    assert.equal(apiRes.status, 422);
+    assert.equal((await apiRes.json()).error.code, 'VALIDATION');
+    const formRes = await signIn(request, { password: short }, {}, '/login');
+    assert.equal(formRes.status, 422);
+  }
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM admin_login_limits').get().n, 0);
+
+  const cookie = getCookie(await signIn(request));
+  for (const short of ['a'.repeat(8), 'b'.repeat(9), 'c'.repeat(14)]) {
+    const changed = await request('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookie },
+      body: JSON.stringify({ currentPassword: password, newPassword: short }),
+    });
+    assert.equal(changed.status, 422);
+    assert.equal((await changed.json()).error.code, 'VALIDATION');
+  }
+  assert.equal((await request('/api/me', { headers: { Cookie: cookie } })).status, 200);
+});
+
+test('Preview minPasswordLength=9 rejects 8 chars and accepts 9 chars on login and password change', async (t) => {
+  const short8 = 'x'.repeat(8);
+  const valid9 = randomBytes(9).toString('hex').slice(0, 9);
+  const next9 = randomBytes(9).toString('hex').slice(0, 9);
+  assert.notEqual(valid9, next9);
+  const hash9 = await hashPassword(valid9, 9);
+
+  const app = setup(t, { minPasswordLength: 9 });
+  app.sqlite.prepare("UPDATE admin_credentials SET password_hash = ? WHERE user_id = 'u0'").run(hash9);
+
+  // 8 characters rejected before rate-limit consumption.
+  assert.equal((await signIn(app.request, { password: short8 })).status, 422);
+  assert.equal((await signIn(app.request, { password: short8 }, {}, '/login')).status, 422);
+  assert.equal(app.sqlite.prepare('SELECT count(*) AS n FROM admin_login_limits').get().n, 0);
+
+  // 9 characters accepted via both JSON API and HTML form login.
+  const formRes = await signIn(app.request, { password: valid9 }, {}, '/login');
+  assert.equal(formRes.status, 303);
+  assert.equal(formRes.headers.get('Location'), '/');
+  const firstCookie = getCookie(formRes);
+  assert.ok(firstCookie);
+
+  const apiRes = await signIn(app.request, { password: valid9 });
+  assert.equal(apiRes.status, 200);
+  const secondCookie = getCookie(apiRes);
+  assert.ok(secondCookie);
+
+  // Password change rejects 8 chars, same password, and >256 UTF-8 bytes; accepts 9 chars and revokes old sessions.
+  const rotate = (currentPassword, newPassword) => app.request('/api/auth/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: secondCookie },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  assert.equal((await rotate(valid9, short8)).status, 422);
+  assert.equal((await rotate(valid9, valid9)).status, 422);
+  assert.equal((await rotate(valid9, 'z'.repeat(257))).status, 422);
+
+  const changed = await rotate(valid9, next9);
+  assert.equal(changed.status, 200);
+  assert.equal(app.sqlite.prepare("SELECT count(*) AS n FROM admin_sessions WHERE user_id = 'u0'").get().n, 0);
+  assert.equal((await app.request('/api/me', { headers: { Cookie: firstCookie } })).status, 401);
+  assert.equal((await app.request('/api/me', { headers: { Cookie: secondCookie } })).status, 401);
+  assert.equal((await signIn(app.request, { password: valid9 })).status, 401);
+  assert.equal((await signIn(app.request, { password: next9 })).status, 200);
+});

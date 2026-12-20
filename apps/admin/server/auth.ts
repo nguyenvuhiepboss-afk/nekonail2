@@ -1,6 +1,12 @@
 import type { AdminDatabase, User } from './d1.ts';
 import { ApiProblem, digest, invalid, jsonBody, readBody } from './http.ts';
-import { hashPassword, usernamePattern, validPassword, verifyPassword } from './password.ts';
+import {
+  DEFAULT_MIN_PASSWORD_LENGTH,
+  hashPassword,
+  usernamePattern,
+  validPassword,
+  verifyPassword,
+} from './password.ts';
 
 export const sessionCookie = '__Host-neko_admin';
 const lifetime = 8 * 60 * 60;
@@ -48,7 +54,7 @@ export async function revokeSession(request: Request, db: AdminDatabase) {
   if (token) await db.prepare('DELETE FROM admin_sessions WHERE token_digest = ?').bind(token).all();
 }
 
-async function credentials(request: Request, form: boolean) {
+async function credentials(request: Request, form: boolean, minPasswordLength = DEFAULT_MIN_PASSWORD_LENGTH) {
   const fields = ['username', 'password'];
   let body: Record<string, unknown>;
   if (form) {
@@ -63,7 +69,7 @@ async function credentials(request: Request, form: boolean) {
     body = await jsonBody(request, fields);
   }
   const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
-  if (!usernamePattern.test(username) || !validPassword(body.password)) invalid('credentials');
+  if (!usernamePattern.test(username) || !validPassword(body.password, minPasswordLength)) invalid('credentials');
   return { username, password: body.password };
 }
 
@@ -92,8 +98,14 @@ async function consumeAttempt(db: AdminDatabase, account: string, ip: string, no
   }
 }
 
-export async function login(request: Request, db: AdminDatabase, now: number, form: boolean) {
-  const { username, password } = await credentials(request, form);
+export async function login(
+  request: Request,
+  db: AdminDatabase,
+  now: number,
+  form: boolean,
+  minPasswordLength = DEFAULT_MIN_PASSWORD_LENGTH,
+) {
+  const { username, password } = await credentials(request, form, minPasswordLength);
   await consumeAttempt(db, username, request.headers.get('CF-Connecting-IP') ?? 'unknown', now);
   const current = await db.prepare(`
     SELECT c.user_id AS userId, c.password_hash AS passwordHash
@@ -132,10 +144,16 @@ export async function login(request: Request, db: AdminDatabase, now: number, fo
   return { cookie: header(token, lifetime), userId: current.userId };
 }
 
-export async function changePassword(request: Request, db: AdminDatabase, userId: string, now: number) {
+export async function changePassword(
+  request: Request,
+  db: AdminDatabase,
+  userId: string,
+  now: number,
+  minPasswordLength = DEFAULT_MIN_PASSWORD_LENGTH,
+) {
   const { currentPassword, newPassword } = await jsonBody(request, ['currentPassword', 'newPassword']);
-  if (!validPassword(currentPassword)) invalid('currentPassword');
-  if (!validPassword(newPassword) || newPassword === currentPassword) invalid('newPassword');
+  if (!validPassword(currentPassword, minPasswordLength)) invalid('currentPassword');
+  if (!validPassword(newPassword, minPasswordLength) || newPassword === currentPassword) invalid('newPassword');
 
   const expired = () => new ApiProblem(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
   const token = await sessionDigest(request);
@@ -150,7 +168,7 @@ export async function changePassword(request: Request, db: AdminDatabase, userId
   if (!await verifyPassword(currentPassword, credential.passwordHash)) {
     throw new ApiProblem(422, 'INVALID_CURRENT_PASSWORD', 'Mật khẩu hiện tại không đúng.');
   }
-  const newHash = await hashPassword(newPassword);
+  const newHash = await hashPassword(newPassword, minPasswordLength);
   // The migration trigger revokes every session in the same write as the password change.
   const updated = await db.prepare(`
     UPDATE admin_credentials
