@@ -1,6 +1,6 @@
-# Review trước Draft PR, website Neko Nail bản 1
+# Review bản vá website Neko Nail, PR #6
 
-Nhánh làm việc: `javis/trien-khai-website-neko-nail-theo-79008f`, PR #5 đã mở trên `nguyenvuhiepboss-afk/nekonail2`. Phạm vi thay đổi so với `origin/main` chỉ nằm trong `apps/website/`; `apps/admin/` nguyên trạng. Repo chưa có CI cho commit hiện tại.
+PR #5 đã được squash merge vào `main` tại `b84cee7`. PR #6 (`javis/trien-khai-website-neko-nail-theo-79008f`) đưa bản vá 7 file trong `apps/website/` lên trên bản đã merge. Repo chưa có CI cho lần kiểm chứng này.
 
 ## Kết quả vá hai lỗi chặn
 
@@ -14,6 +14,7 @@ Nhánh làm việc: `javis/trien-khai-website-neko-nail-theo-79008f`, PR #5 đã
 - CSP: hai SHA-256 trong `public/_headers` khớp toàn bộ inline script không phải JSON-LD trong `dist/**/*.html`; không dùng `unsafe-inline`.
 - `node --test functions/_mcp/mcp.test.mjs`: 16/16 PASS.
 - E2E live trên Playwright và Wrangler Pages dev: 12/12 PASS, gồm `list_articles`, `get_article`, 404 của URL chính sách cũ. Chi tiết ở `docs/e2e-report.md`.
+- Đo kích thước artifact trong `docs/performance.md`: CSS gzip 4.409 B, HTML trang chủ gzip 7.296 B. Báo cáo rà soát trong `docs/security-audit.md` ghi các mục mức Medium và Low cần theo dõi.
 
 ## Review Summary
 
@@ -22,12 +23,13 @@ Nhánh làm việc: `javis/trien-khai-website-neko-nail-theo-79008f`, PR #5 đã
 | CRITICAL | 0 | pass |
 | HIGH | 0 | pass |
 | MEDIUM | 0 | pass |
-| LOW | 0 | pass |
+| LOW | 1 | note |
 
-Verdict: APPROVE cho bản vá hiện tại. Chưa có CI trên repository; PR #5 hiện ở trạng thái Ready và cần chuyển sang Draft cho tới khi hoàn tất các mục nghiệm thu bên dưới.
+Verdict: APPROVE cho bản vá hai lỗi chặn đã được review. Các mục nghiệm thu triển khai được theo dõi bên dưới.
 
 ## Mục kỹ thuật còn mở
 
+- Chuẩn hóa dấu gạch nối trong khung giờ hiển thị tại `src/data/business.ts` và `src/components/Hero.astro`. Cập nhật ghi chú giờ cũ `09:00 - 20:30` trong `docs/architecture.md`.
 - `HERO_LOOK.alt.vi` trong `src/data/gallery.ts` cần đối chiếu với ảnh hero thực tế.
 - Chưa có `package-lock.json`; cần chốt lockfile để bản cài đặt có thể tái lập.
 - Chưa có ảnh chụp nghiệm thu UI/UX và số đo LCP, CLS, INP, pin Maps trên bản deploy.
