@@ -32,10 +32,10 @@ export function loginPage(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Đăng nhập · Neko Nail</title>
-  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
-  <link rel="icon" type="image/png" sizes="16x16" href="/admin-icons/favicon-16.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/admin-icons/favicon-32.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest?v=neko-cat-v1">
+  <link rel="icon" type="image/png" sizes="16x16" href="/admin-icons/neko-cat-v1-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/admin-icons/neko-cat-v1-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/admin-icons/neko-cat-v1-180.png">
   <link rel="stylesheet" href="/login.css">
 </head>
 <body>

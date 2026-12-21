@@ -22,6 +22,12 @@ const loginAssets = new Set([
   '/admin-icons/favicon-16.png',
   '/admin-icons/favicon-32.png',
   '/apple-touch-icon.png',
+  '/manifest.webmanifest',
+  '/admin-icons/neko-cat-v1-16.png',
+  '/admin-icons/neko-cat-v1-32.png',
+  '/admin-icons/neko-cat-v1-180.png',
+  '/admin-icons/neko-cat-v1-192.png',
+  '/admin-icons/neko-cat-v1-512.png',
 ]);
 
 function hasMcpBearerHeader(request: Request): boolean {
