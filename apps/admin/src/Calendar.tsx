@@ -9,7 +9,6 @@ import {
   sources,
   type AppointmentDraft,
   type AppointmentRow,
-  type CustomerSummary,
   type Source,
 } from './model';
 import {
@@ -36,15 +35,18 @@ interface CalendarProps {
   allowPhoneSearch?: boolean;
   editing?: {
     addDay: (day: string) => void;
-    save: (
-      draft: AppointmentDraft,
-      customerId?: string,
-    ) => Promise<CustomerSummary | undefined> | CustomerSummary | undefined;
+    save: (draft: AppointmentDraft) => Promise<void> | void;
     edit: (appointment: AppointmentRow) => void;
     cancel: (appointment: AppointmentRow) => void;
     notify: (message: string) => void;
   };
   bill: (appointment: AppointmentRow) => void;
+}
+
+function revealDay(group: HTMLElement, searchHeight: number) {
+  const groupTop = window.scrollY + group.getBoundingClientRect().top;
+  window.scrollTo({ top: groupTop - searchHeight - 8, behavior: 'instant' });
+  group.querySelector('h2')?.focus({ preventScroll: true });
 }
 
 export default function Calendar({
@@ -62,9 +64,12 @@ export default function Calendar({
   const [activeDay, setActiveDay] = useState(jump.day);
   const [journey, setJourney] = useState(0);
   const [keyboardEntry, setKeyboardEntry] = useState(false);
+  const [showTodayButton, setShowTodayButton] = useState(false);
   const search = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const todayGroup = useRef<HTMLElement>(null);
   const timeInput = useRef<HTMLInputElement>(null);
+  const newDay = useFormAction(['day']);
   const target = useRef({ day: jump.day, focus: jump.focus });
   const groups = new Map<string, AppointmentRow[]>();
   const visible = appointments.filter(
@@ -74,8 +79,11 @@ export default function Calendar({
         allowPhone: allowPhoneSearch,
       }),
   );
-  if (editing && !query.trim())
-    for (const day of [...days, activeDay]) groups.set(day, []);
+  if (!query.trim()) {
+    groups.set(today, []);
+    if (editing)
+      for (const day of [...days, activeDay]) groups.set(day, []);
+  }
   for (const row of visible) {
     const group = groups.get(row.appointmentDate) ?? [];
     group.push(row);
@@ -89,12 +97,65 @@ export default function Calendar({
     setJourney((value) => value + 1);
   }, [jump]);
   useLayoutEffect(() => {
-    const group = panel.current?.querySelector(
+    const group = panel.current?.querySelector<HTMLElement>(
       `[data-day="${target.current.day}"]`,
     );
-    group?.scrollIntoView({ block: 'end', behavior: 'instant' });
-    if (target.current.focus) timeInput.current?.focus({ preventScroll: true });
+    if (!group) return;
+    if (target.current.focus) {
+      group.scrollIntoView({ block: 'end', behavior: 'instant' });
+      timeInput.current?.focus({ preventScroll: true });
+      return;
+    }
+    revealDay(group, search.current?.offsetHeight ?? 0);
   }, [journey]);
+
+  useLayoutEffect(() => {
+    const group = todayGroup.current;
+    const searchBar = search.current;
+    if (!group || !searchBar) {
+      setShowTodayButton(false);
+      return;
+    }
+
+    const nav = document.querySelector<HTMLElement>('.bottom-nav');
+    const visualViewport = window.visualViewport;
+    let frame: number | undefined;
+
+    const update = () => {
+      frame = undefined;
+      const visible = viewport();
+      const top = Math.max(visible.top, searchBar.getBoundingClientRect().bottom);
+      const navTop = nav?.offsetHeight ? nav.getBoundingClientRect().top : Infinity;
+      const bottom = Math.min(visible.top + visible.height, navTop);
+      const height = bottom - top;
+      const bounds = group.getBoundingClientRect();
+      const distance = Math.max(bounds.top - bottom, top - bounds.bottom);
+      setShowTodayButton(height > 0 && distance >= height);
+    };
+
+    function schedule() {
+      frame ??= requestAnimationFrame(update);
+    }
+
+    update();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(group);
+    observer.observe(searchBar);
+    if (panel.current) observer.observe(panel.current);
+    if (nav) observer.observe(nav);
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    visualViewport?.addEventListener('scroll', schedule);
+    visualViewport?.addEventListener('resize', schedule);
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      visualViewport?.removeEventListener('scroll', schedule);
+      visualViewport?.removeEventListener('resize', schedule);
+    };
+  }, [appointments, journey, query, today]);
 
   function start(day: string, focus = true) {
     setQuery('');
@@ -153,19 +214,12 @@ export default function Calendar({
         className={keyboardEntry ? 'keyboard-entry' : ''}
         ref={panel}
         onFocus={(event) => {
-          if (
-            event.target.matches(
-              '.inline-appointment input,.inline-appointment select',
-            )
-          )
-            setKeyboardEntry(true);
+          if (event.target.closest('.inline-appointment')) setKeyboardEntry(true);
         }}
         onBlur={(event) => {
           if (
             !(event.relatedTarget instanceof HTMLElement) ||
-            !event.relatedTarget.matches(
-              '.inline-appointment input,.inline-appointment select',
-            )
+            !event.relatedTarget.closest('.inline-appointment')
           )
             setKeyboardEntry(false);
         }}
@@ -176,11 +230,25 @@ export default function Calendar({
               Chọn một khách trong lịch hẹn để ghi bill.
             </div>
           )}
-          <SearchBox
-            label={allowPhoneSearch ? 'Tìm tên hoặc SĐT' : 'Tìm tên khách'}
-            value={query}
-            onChange={setQuery}
-          />
+          <div className="calendar-search-actions">
+            <SearchBox
+              label={allowPhoneSearch ? 'Tìm tên hoặc SĐT' : 'Tìm tên khách'}
+              value={query}
+              onChange={setQuery}
+            />
+            {showTodayButton && (
+              <button
+                className="secondary back-to-today"
+                type="button"
+                onClick={() => {
+                  if (todayGroup.current)
+                    revealDay(todayGroup.current, search.current?.offsetHeight ?? 0);
+                }}
+              >
+                Về hôm nay
+              </button>
+            )}
+          </div>
         </div>
         <div className="appt-days">
           {[...groups]
@@ -189,13 +257,19 @@ export default function Calendar({
               <section
                 className="day-group"
                 key={day}
+                ref={day === today ? todayGroup : undefined}
                 data-day={day}
                 aria-label={`Lịch hẹn ngày ${displayDate(day)}`}
               >
                 <div className="day-group-title">
                   <div>
-                    <small>NGÀY HẸN</small>
-                    <h2>{displayDate(day)}</h2>
+                    <small>{day === today ? 'HÔM NAY' : 'NGÀY HẸN'}</small>
+                    <h2
+                      tabIndex={-1}
+                      aria-current={day === today ? 'date' : undefined}
+                    >
+                      {displayDate(day)}
+                    </h2>
                   </div>
                   <span className="pill">{items.length} lịch</span>
                 </div>
@@ -206,6 +280,9 @@ export default function Calendar({
                   <span>NV</span>
                 </div>
                 <div className="day-rows">
+                  {day === today && !items.length && (
+                    <p className="day-empty">Hôm nay chưa có lịch hẹn.</p>
+                  )}
                   {items.map((row) => (
                     <details className="day-entry" key={row.id}>
                       <summary className="day-three-col">
@@ -233,6 +310,7 @@ export default function Calendar({
                         )}
                       </summary>
                       <div className="day-detail">
+                        <p className="day-customer">Khách: {row.customer.fullName}</p>
                         <p className="deposit-info">
                           <span>Tiền cọc</span>
                           <strong>{money(row.depositVnd)}</strong>
@@ -240,7 +318,7 @@ export default function Calendar({
                         {editing && (
                           <div className="appointment-actions">
                             <button
-                              className="secondary"
+                              className="secondary appointment-action"
                               type="button"
                               onClick={() => editing.edit(row)}
                               disabled={!!row.billId}
@@ -248,7 +326,7 @@ export default function Calendar({
                               Sửa lịch
                             </button>
                             <button
-                              className="secondary cancel-appointment"
+                              className="secondary appointment-action cancel-appointment"
                               type="button"
                               onClick={() => editing.cancel(row)}
                               disabled={!!row.billId}
@@ -259,7 +337,11 @@ export default function Calendar({
                         )}
                         {(editing || row.billId) && (
                           <button
-                            className="select-customer"
+                            className={
+                              row.billId
+                                ? 'select-customer'
+                                : 'select-customer appointment-action'
+                            }
                             type="button"
                             onClick={() => bill(row)}
                           >
@@ -301,6 +383,8 @@ export default function Calendar({
           <>
             <form
               className="new-day-form"
+              onChange={newDay.onChange}
+              onInvalid={newDay.onInvalid}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = event.currentTarget;
@@ -310,8 +394,7 @@ export default function Calendar({
                 form.reset();
               }}
             >
-              <label htmlFor="new-day">Thêm ngày hẹn</label>
-              <div>
+              <Field label="Thêm ngày hẹn" error={newDay.fieldErrors.day}>
                 <input
                   id="new-day"
                   name="day"
@@ -319,10 +402,10 @@ export default function Calendar({
                   required
                   defaultValue={today}
                 />
-                <button className="secondary" type="submit">
-                  Thêm ngày
-                </button>
-              </div>
+              </Field>
+              <button className="secondary" type="submit">
+                Thêm ngày
+              </button>
             </form>
             {demo && (
               <p className="note">
@@ -359,44 +442,30 @@ function InlineAppointment({
 }) {
   const [time, setTime] = useState('');
   const [deposit, setDeposit] = useState('');
-  const [conflict, setConflict] = useState<{
-    customer: CustomerSummary;
-    draft: AppointmentDraft;
-  }>();
   const form = useRef<HTMLFormElement>(null);
-  const action = useFormAction();
+  const action = useFormAction(['appointmentTime', 'fullName', 'phoneRaw', 'source', 'depositVnd']);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const data = values.get.bind(values);
     const appointmentTime = parseTime(time);
-    const fullName = String(data('name')).trim();
-    const phoneRaw = String(data('phone')).trim();
+    const fullName = String(data('fullName')).trim();
+    const phoneRaw = String(data('phoneRaw')).trim();
+    const submittedForm = event.currentTarget;
     if (!appointmentTime) {
-      inputRef.current!.setCustomValidity(
-        'Nhập giờ hợp lệ từ 00:00 đến 23:59.',
-      );
-      inputRef.current!.reportValidity();
+      action.rejectField(submittedForm, 'appointmentTime', 'Nhập giờ hợp lệ từ 00:00 đến 23:59.');
       return;
     }
-    const nameField = event.currentTarget.elements.namedItem(
-      'name',
-    ) as HTMLInputElement;
-    const phoneField = event.currentTarget.elements.namedItem(
-      'phone',
-    ) as HTMLInputElement;
+    if (!fullName) {
+      action.rejectField(submittedForm, 'fullName', 'Nhập tên khách.');
+      return;
+    }
     const masked = isMaskedPhone(phoneRaw);
-    if (!fullName || masked || !/^0\d{9}$/.test(normalizePhone(phoneRaw))) {
-      const field = fullName ? phoneField : nameField;
-      field.setCustomValidity(
-        !fullName
-          ? 'Nhập tên khách.'
-          : masked
-            ? 'Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.'
-            : 'Nhập số điện thoại 10 chữ số hoặc bắt đầu bằng +84.',
-      );
-      field.reportValidity();
+    if (masked || !/^0\d{9}$/.test(normalizePhone(phoneRaw))) {
+      action.rejectField(submittedForm, 'phoneRaw', masked
+        ? 'Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.'
+        : 'Nhập số điện thoại 10 chữ số hoặc bắt đầu bằng +84.');
       return;
     }
     const draft = {
@@ -407,30 +476,16 @@ function InlineAppointment({
       source: data('source') as Source,
       depositVnd: amountOf(deposit),
     };
-    void persist(draft);
-  }
-
-  function persist(draft: AppointmentDraft, customerId?: string) {
-    return action.run(async () => {
-      const customer = await save(draft, customerId);
-      if (customer) {
-        setConflict({ customer, draft });
-      } else {
-        reset();
-        // A synchronous demo save and an API response use the same focus path.
-        requestAnimationFrame(() =>
-          inputRef.current?.focus({ preventScroll: true }),
-        );
-      }
+    void action.run(async () => {
+      await save(draft);
+      form.current?.reset();
+      setTime('');
+      setDeposit('');
+      onSaved();
+      requestAnimationFrame(() =>
+        inputRef.current?.focus({ preventScroll: true }),
+      );
     });
-  }
-
-  function reset() {
-    form.current?.reset();
-    setTime('');
-    setDeposit('');
-    setConflict(undefined);
-    onSaved();
   }
 
   return (
@@ -438,54 +493,34 @@ function InlineAppointment({
       className="inline-appointment"
       ref={form}
       onSubmit={submit}
-      onInput={(event) => {
-        if (event.target instanceof HTMLInputElement)
-          event.target.setCustomValidity('');
-        if (conflict) setConflict(undefined);
-      }}
+      noValidate
+      onChange={action.onChange}
     >
       <fieldset
         className="form-fields"
         disabled={action.busy}
         aria-busy={action.busy}
       >
-        <div className="inline-fields day-three-col">
-          <label>
-            <span className="sr-only">Giờ hẹn</span>
+        <div className="inline-fields">
+          <Field label="Giờ hẹn" error={action.fieldErrors.appointmentTime}>
             <TimeInput
+              name="appointmentTime"
               inputRef={inputRef}
               value={time}
               onValue={setTime}
-              placeholder="Giờ"
+              placeholder="HH:MM"
               required
             />
-          </label>
-          <label>
-            <span className="sr-only">Tên khách</span>
-            <input
-              name="name"
-              placeholder="Tên khách"
-              autoComplete="off"
-              maxLength={100}
-              required
-            />
-          </label>
-          <label>
-            <span className="sr-only">Số điện thoại</span>
-            <input
-              name="phone"
-              type="tel"
-              placeholder="SĐT"
-              autoComplete="off"
-              maxLength={20}
-              required
-            />
-          </label>
-          <span aria-hidden="true" />
+          </Field>
+          <Field label="Tên khách" error={action.fieldErrors.fullName}>
+            <input name="fullName" autoComplete="off" maxLength={100} required />
+          </Field>
+          <Field label="Số điện thoại" error={action.fieldErrors.phoneRaw}>
+            <input name="phoneRaw" type="tel" autoComplete="off" maxLength={20} required />
+          </Field>
         </div>
         <div className="inline-extra">
-          <label>
-            Nguồn
+          <Field label="Nguồn" error={action.fieldErrors.source}>
             <select name="source" defaultValue="organic">
               {Object.entries(sources).map(([key, value]) => (
                 <option key={key} value={key}>
@@ -493,35 +528,19 @@ function InlineAppointment({
                 </option>
               ))}
             </select>
-          </label>
-          <label className="deposit-field">
-            Tiền cọc (đ)
+          </Field>
+          <Field label="Tiền cọc (đ)" error={action.fieldErrors.depositVnd}>
             <MoneyInput
-              name="deposit"
+              name="depositVnd"
               digits={deposit}
-              onDigits={setDeposit}
+              onDigits={(value) => {
+                setDeposit(value);
+                if (action.fieldErrors.depositVnd) action.setFieldError('depositVnd', '');
+              }}
               placeholder="0"
             />
-          </label>
+          </Field>
         </div>
-        {conflict && (
-          <div className="selection-note">
-            <p role="alert">
-              Số {conflict.customer.phoneRaw} đã có hồ sơ
-              {conflict.customer.fullName
-                ? ` của ${conflict.customer.fullName}`
-                : ''}
-              . Dùng hồ sơ hiện có?
-            </p>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void persist(conflict.draft, conflict.customer.id)}
-            >
-              Dùng hồ sơ hiện có
-            </button>
-          </div>
-        )}
         {action.error && (
           <p className="form-error" role="alert">
             {action.error}
@@ -556,22 +575,20 @@ export function EditAppointment({
       ? String(Math.floor(appointment.depositVnd / 1000))
       : '',
   );
-  const input = useRef<HTMLInputElement>(null);
-  const action = useFormAction();
+  const action = useFormAction(['appointmentDate', 'appointmentTime', 'depositVnd']);
   return (
     <form
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
         const appointmentTime = parseTime(time);
         if (!appointmentTime) {
-          input.current!.setCustomValidity(
-            'Nhập giờ hợp lệ từ 00:00 đến 23:59.',
-          );
-          input.current!.reportValidity();
+          action.rejectField(event.currentTarget, 'appointmentTime', 'Nhập giờ hợp lệ từ 00:00 đến 23:59.');
           return;
         }
         const appointmentDate = String(
-          new FormData(event.currentTarget).get('day'),
+          new FormData(event.currentTarget).get('appointmentDate'),
         );
         const originalDigits = appointment.depositVnd
           ? String(Math.floor(appointment.depositVnd / 1000))
@@ -598,25 +615,33 @@ export function EditAppointment({
           <small>{appointment.customer.phoneRaw}</small>
         </div>
         <div className="form-grid">
-          <Field label="Ngày hẹn">
+          <Field label="Ngày hẹn" error={action.fieldErrors.appointmentDate}>
             <input
-              name="day"
+              name="appointmentDate"
               type="date"
               defaultValue={appointment.appointmentDate}
               required
             />
           </Field>
-          <Field label="Giờ hẹn">
+          <Field label="Giờ hẹn" error={action.fieldErrors.appointmentTime}>
             <TimeInput
-              inputRef={input}
+              name="appointmentTime"
               value={time}
               onValue={setTime}
               required
             />
           </Field>
         </div>
-        <Field label="Số tiền cọc (đ)">
-          <MoneyInput digits={deposit} onDigits={setDeposit} placeholder="0" />
+        <Field label="Số tiền cọc (đ)" error={action.fieldErrors.depositVnd}>
+          <MoneyInput
+            name="depositVnd"
+            digits={deposit}
+            onDigits={(value) => {
+              setDeposit(value);
+              if (action.fieldErrors.depositVnd) action.setFieldError('depositVnd', '');
+            }}
+            placeholder="0"
+          />
         </Field>
         {demo && (
           <p className="note">Thay đổi chỉ tồn tại trong phiên xem này.</p>

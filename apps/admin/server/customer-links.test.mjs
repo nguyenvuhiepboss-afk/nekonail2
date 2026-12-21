@@ -71,7 +71,7 @@ function loadMigrations(sqlite, maxPrefix = '0008') {
 function setupSuite(t, { env = 'preview', now = () => baseClock, assertionSecret = testSecret, allowedMessengerPageIds = allowedPageId } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
-  loadMigrations(sqlite, '0008');
+  loadMigrations(sqlite, '0009');
   sqlite.exec(readFileSync(new URL('../fixtures/admin-demo.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account)
@@ -86,6 +86,9 @@ function setupSuite(t, { env = 'preview', now = () => baseClock, assertionSecret
     VALUES
       ('a-c1-future', 'c1', '2026-12-25', '17:00', 'ads', 50000, 'active', 'u0'),
       ('a-c1-future-2', 'c1', '2026-12-28', '10:30', 'organic', 0, 'active', 'u0');
+    INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, created_by,
+      booking_name, booking_name_search, profile_matches_booking)
+    VALUES ('a-shared-phone', 'c1', '2026-12-29', '15:00', 'organic', 'u0', 'Tên khác', 'tên khác', 0);
     INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, status, cancelled_at, cancelled_by, created_by)
     VALUES
       ('a-c1-cancelled', 'c1', '2026-12-26', '10:00', 'organic', 0, 'cancelled', '2026-12-20T00:00:00Z', 'u0', 'u0'),

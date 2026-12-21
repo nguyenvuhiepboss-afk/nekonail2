@@ -175,13 +175,25 @@ components:
         id: { $ref: '#/components/schemas/Id' }
         fullName: { type: string }
         phoneRaw: { type: string }
+    BookingCustomer:
+      type: object
+      required: [id, fullName, phoneRaw]
+      properties:
+        id: { $ref: '#/components/schemas/BookingCustomerId' }
+        fullName: { type: string, description: Tên đã lưu trên lịch hoặc tên hồ sơ đối với lịch cũ }
+        phoneRaw: { type: string }
+    BookingCustomerId:
+      description: Mã hồ sơ khách. Trả null khi tên trên lịch khác tên hồ sơ cùng số điện thoại.
+      anyOf:
+        - $ref: '#/components/schemas/Id'
+        - type: 'null'
     Appointment:
       type: object
       required: [id, customerId, customer, appointmentDate, appointmentTime, revision, source, depositVnd, status, billId, staffId, staffName]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        customerId: { $ref: '#/components/schemas/Id' }
-        customer: { $ref: '#/components/schemas/CustomerSummary' }
+        customerId: { $ref: '#/components/schemas/BookingCustomerId' }
+        customer: { $ref: '#/components/schemas/BookingCustomer' }
         appointmentDate: { type: string, format: date }
         appointmentTime: { type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }
         revision: { type: integer, minimum: 1 }
@@ -207,7 +219,7 @@ components:
         createdAt: { type: string, format: date-time }
         approvedAt: { type: [string, 'null'], format: date-time }
         approvedBy: { type: [string, 'null'] }
-        customer: { $ref: '#/components/schemas/CustomerSummary' }
+        customer: { $ref: '#/components/schemas/BookingCustomer' }
         images:
           type: array
           items:

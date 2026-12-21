@@ -32,16 +32,67 @@ test('repeated appointment creation uses the same customer and one audit event',
   assert.equal(sqlite.prepare('SELECT count(*) n FROM audit_log WHERE entity_id = ?').get(id).n, 1);
 });
 
-test('a conflicting name needs explicit customer confirmation and preserves the saved name', async (t) => {
+test('appointments sharing a phone retain their names and bills follow the appointment, not the contact profile', async (t) => {
   const { api } = setup(t);
-  const payload = { ...booking, fullName: 'Tên khác' };
-  const conflict = await api('/appointments', 'POST', payload, 'customer-check');
-  assert.equal(conflict.status, 409);
-  assert.equal(conflict.error.code, 'CUSTOMER_CONFIRM');
-  assert.equal(conflict.error.customerId, 'c1');
-  const confirmed = await api('/appointments', 'POST', { ...payload, customerId: 'c1' }, 'customer-confirm');
-  assert.equal(confirmed.status, 201);
-  assert.equal(confirmed.data.customer.fullName, 'Mẫu');
+  const first = await api('/appointments', 'POST', { ...booking, fullName: 'MẪU' }, 'shared-first');
+  const second = await api('/appointments', 'POST', {
+    ...booking, fullName: 'Tên khác', phoneRaw: '0000000001', appointmentTime: '11:00',
+  }, 'shared-second');
+  assert.deepEqual([first.status, second.status], [201, 201]);
+  const list = await api('/appointments?q=0000000001&from=2026-12-20');
+  assert.deepEqual(list.data.items.map((row) => [row.id, row.customerId, row.customer.fullName]), [
+    [second.data.id, null, 'Tên khác'], [first.data.id, 'c1', 'MẪU'],
+  ]);
+  assert.deepEqual((await api('/appointments?q=T%C3%AAn%20kh%C3%A1c')).data.items.map((row) => row.id), [second.data.id]);
+  assert.equal((await api('/appointments/' + second.data.id)).data.customer.fullName, 'Tên khác');
+  assert.equal((await api('/appointments/a1')).data.customer.fullName, 'Mẫu');
+
+  const created = await api('/bills', 'POST', { ...bill, appointmentId: second.data.id }, 'shared-bill');
+  assert.equal(created.status, 201);
+  assert.equal(created.data.appointmentId, second.data.id);
+  assert.deepEqual((await api('/bills/' + created.data.id)).data.customer, {
+    id: null, fullName: 'Tên khác', phoneRaw: '000 000 0001',
+  });
+  assert.equal((await api('/bills/' + created.data.id + '/approve', 'POST', {}, 'shared-approve')).status, 200);
+  const history = (await api('/customers/c1')).data;
+  assert.equal(history.customer.fullName, 'Mẫu');
+  assert.ok(history.appointments.some((row) => row.id === first.data.id));
+  assert.ok(history.appointments.every((row) => row.id !== second.data.id));
+  assert.ok(history.bills.every((row) => row.id !== created.data.id));
+  const { items } = (await api('/customers?q=0000000001')).data;
+  assert.deepEqual(items.map(({ id, fullName, visitCount, totalVnd }) => [id, fullName, visitCount, totalVnd]), [
+    ['c1', 'Mẫu', 1, 410000],
+  ]);
+});
+
+test('older booking clients may send a matching contact ID without overriding the name', async (t) => {
+  const { api } = setup(t);
+  const payload = { ...booking, fullName: 'Tên mới' };
+  const rejected = await api('/appointments', 'POST', { ...payload, customerId: 'c2' }, 'wrong-contact');
+  assert.equal(rejected.status, 422);
+  const accepted = await api('/appointments', 'POST', { ...payload, customerId: 'c1' }, 'correct-contact');
+  assert.equal(accepted.status, 201);
+  assert.equal(accepted.data.customerId, null);
+  assert.equal(accepted.data.customer.fullName, 'Tên mới');
+});
+
+test('concurrent bookings can share a new phone and preserve both names', async (t) => {
+  const { api, sqlite } = setup(t);
+  const phoneRaw = '0000000003';
+  const names = ['Khách A', 'Khách B'];
+  const [first, second] = await Promise.all(names.map((fullName, index) =>
+    api('/appointments', 'POST', { ...booking, fullName, phoneRaw }, `new-contact-${index}`),
+  ));
+  assert.deepEqual([first.status, second.status], [201, 201]);
+  assert.notEqual(first.data.id, second.data.id);
+  const profiles = sqlite.prepare('SELECT id, full_name AS fullName FROM customers WHERE phone_normalized = ?').all(phoneRaw);
+  assert.equal(profiles.length, 1);
+  const [profile] = profiles;
+  const list = (await api('/appointments?q=' + phoneRaw)).data.items;
+  assert.deepEqual(list.map((row) => row.customer.fullName).sort(), names);
+  for (const row of list) {
+    assert.equal(row.customerId, row.customer.fullName === profile.fullName ? profile.id : null);
+  }
 });
 
 test('invalid dates, values and oversized requests are rejected before insert', async (t) => {

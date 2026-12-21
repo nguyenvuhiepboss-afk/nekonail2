@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const migration = new URL('../migrations/0001_admin_foundation.sql', import.meta.url);
 const phase2Migration = new URL('../migrations/0002_admin_workflows.sql', import.meta.url);
+const bookingMigration = new URL('../migrations/0009_appointment_booking_name.sql', import.meta.url);
 const fixture = new URL('../fixtures/admin-demo.sql', import.meta.url);
 
 function openDatabase(t) {
@@ -13,6 +14,7 @@ function openDatabase(t) {
   database.exec(readFileSync(migration, 'utf8'));
   database.exec(readFileSync(fixture, 'utf8'));
   database.exec(readFileSync(phase2Migration, 'utf8'));
+  database.exec(readFileSync(bookingMigration, 'utf8'));
   return database;
 }
 

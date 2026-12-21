@@ -21,12 +21,17 @@ export interface AppointmentDraft {
 
 export interface Appointment {
   id: string;
-  customerId: string;
+  customerId: string | null;
   appointmentDate: string;
   appointmentTime: string;
   source: Source;
   depositVnd: number;
   status: 'active' | 'cancelled';
+}
+
+interface DemoAppointment extends Appointment {
+  customerId: string;
+  bookingName?: string;
 }
 
 export interface BillDraft {
@@ -74,16 +79,18 @@ export interface Commission {
 
 export type CustomerSummary = Pick<Customer, 'id' | 'fullName' | 'phoneRaw'>;
 
+type BookingCustomer = Omit<CustomerSummary, 'id'> & { id: string | null };
+
 export interface AppointmentRow extends Appointment {
   revision?: number;
-  customer: CustomerSummary;
+  customer: BookingCustomer;
   billId: string | null;
   staffId: string | null;
   staffName: string | null;
 }
 
 export interface BillRow extends Bill {
-  customer: CustomerSummary;
+  customer: BookingCustomer;
   staffName: string | null;
 }
 
@@ -172,7 +179,7 @@ export const normalizePhone = (phone: string) =>
   phone.replace(/\s/g, '').replace(/^\+84/, '0');
 export const isMaskedPhone = (phone: string) => /[xX*•…]/.test(phone);
 export const matchesCustomer = (
-  customer: CustomerSummary,
+  customer: Pick<Customer, 'fullName' | 'phoneRaw'>,
   term: string,
   options?: { allowPhone?: boolean },
 ) => {
@@ -256,7 +263,7 @@ export function demoData(now: Date) {
       isActive: true,
     },
   ];
-  const appointments: Appointment[] = [
+  const appointments: DemoAppointment[] = [
     {
       id: 'a1',
       customerId: 'c1',
