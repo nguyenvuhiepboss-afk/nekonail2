@@ -228,3 +228,30 @@ test('exportCsv blocks customers.csv for staff before querying customers or touc
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'export.customers'").get().n, 0);
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM admin_write_windows').get().n, 0);
 });
+
+test('phase 3 settings reject staff reads and writes before validating settings inputs', async (t) => {
+  const { sqlite } = setup(t);
+  const db = createDb(sqlite);
+  for (const actor of ['u1', 'u2']) {
+    const staff = new AdminRepository(db, { viewerRole: 'staff', viewerId: actor });
+    for (const [method, path] of [
+      ['GET', '/api/store'],
+      ['PATCH', '/api/store'],
+      ['GET', '/api/users'],
+      ['POST', '/api/users'],
+      ['PATCH', `/api/users/${actor}`],
+      ['PATCH', '/api/users/u0'],
+      ['POST', '/api/users/u2/commissions'],
+    ]) {
+      await assert.rejects(
+        () => callPhase3(path, db, staff, actor, method),
+        (err) => err instanceof ApiProblem && err.status === 403 && err.code === 'FORBIDDEN',
+        `${actor}: ${method} ${path}`,
+      );
+    }
+  }
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM admin_write_windows').get().n, 0);
+  const admin = new AdminRepository(db, { viewerRole: 'admin', viewerId: 'u0' });
+  const response = await callPhase3('/api/store', db, admin, 'u0');
+  assert.equal((await response.json()).data.name, 'Neko Nail');
+});

@@ -26,7 +26,7 @@ import {
   type CustomerSummary,
   type User,
 } from './model';
-import Reports, { CustomerHistory } from './Reports';
+import Reports, { customerReportPath, CustomerHistory, reportsPath } from './Reports';
 import Settings, { CreateAccount } from './Settings';
 import { Dialog } from './ui';
 import type { Demo } from './useDemo';
@@ -42,6 +42,8 @@ const pages = [
   { id: 'settings', label: 'Cài đặt', icon: 'settings' },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 type Page = (typeof pages)[number]['id'];
+const settingsPath = '/settings';
+
 type Overlay =
   | { type: 'edit' | 'cancel' | 'createBill'; appointment: AppointmentRow }
   | { type: 'customer'; customer: CustomerSummary }
@@ -122,7 +124,12 @@ export default function App({
 }) {
   const [now, setNow] = useState(() => new Date());
   const today = data.today?.date ?? localDay(now);
-  const [page, setPage] = useState<Page>('home');
+  const [page, setPage] = useState<Page>(() => {
+    const { pathname } = window.location;
+    if (pathname === settingsPath || pathname.startsWith(`${settingsPath}/`)) return 'settings';
+    if ([reportsPath, customerReportPath].includes(pathname)) return 'reports';
+    return 'home';
+  });
   const [accountRevision, setAccountRevision] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>();
   const [extraDays, setExtraDays] = useState<string[]>([]);
@@ -153,6 +160,10 @@ export default function App({
   const toastTimer = useRef<number | undefined>(undefined);
   const previousPage = useRef(page);
   const fallbackFocus = useRef(false);
+  const staffSession = session?.user.role === 'staff' ? session : undefined;
+  const staffLogout = staffSession && (
+    <button className="secondary" type="button" onClick={staffSession.logout}>Đăng xuất</button>
+  );
   const staff =
     live?.staff ??
     demo?.users.filter((user) => user.role === 'staff' && user.isActive) ??
@@ -178,7 +189,16 @@ export default function App({
     };
   }, []);
   useLayoutEffect(() => {
+    const { pathname, search, hash } = window.location;
+    if (page === 'settings' && (pathname !== settingsPath || search || hash)) {
+      window.history.replaceState(window.history.state, '', settingsPath);
+    }
     if (previousPage.current !== page) {
+      if ((previousPage.current === 'settings' && pathname === settingsPath)
+          || (page !== 'settings' && previousPage.current === 'reports'
+            && [reportsPath, customerReportPath].includes(pathname))) {
+        window.history.replaceState(window.history.state, '', '/');
+      }
       if (page !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
       if (page !== 'calendar' || !calendarJump.focus)
         document
@@ -363,7 +383,7 @@ export default function App({
   function renderOverlay() {
     if (!overlay) return null;
     if (overlay.type === 'account') {
-      if (!demo && !live) return null;
+      if (staffSession || (!demo && !live)) return null;
       return (
         <Dialog title="Tạo tài khoản" onClose={close}>
           <CreateAccount
@@ -527,7 +547,7 @@ export default function App({
           <Brand desktop />
           <Nav current={page} desktop navigate={navigate} />
           <div className="sidebar-foot">
-            {demo ? (
+            {staffLogout ?? (demo ? (
               <>
                 Bản mẫu giao diện
                 <br />
@@ -537,23 +557,25 @@ export default function App({
               'Quản trị cửa hàng'
             ) : (
               'Chế độ xem đợt 1'
-            )}
+            ))}
           </div>
         </aside>
         <main className="main">
           <div className="topline">
             <Brand />
-            <span
-              className="avatar"
-              role="img"
-              aria-label={
-                session
-                  ? `Tài khoản Quản trị: ${session.user.fullName}`
-                  : 'Tài khoản quản lý mẫu'
-              }
-            >
-              N
-            </span>
+            {staffLogout ?? (
+              <span
+                className="avatar"
+                role="img"
+                aria-label={
+                  session
+                    ? `Tài khoản Quản trị: ${session.user.fullName}`
+                    : 'Tài khoản quản lý mẫu'
+                }
+              >
+                N
+              </span>
+            )}
           </div>
           {refreshState && (
             <div className="selection-note">
@@ -576,6 +598,7 @@ export default function App({
               appointments={data.appointments}
               bills={data.bills}
               summary={data.today?.date === today ? data.today : undefined}
+              personalRevenue={!!staffSession}
               demo={!!demo}
               showCalendar={() => goCalendar()}
               addAppointment={
@@ -621,14 +644,16 @@ export default function App({
               filters={filters}
               setFilters={setFilters}
               users={billUsers}
+              staffSession={staffSession}
               demo={!!demo}
               onCreate={
                 writable ? () => goCalendar({ choose: true }) : undefined
               }
-              open={(id) =>
+              open={(bill) =>
                 setOverlay({
                   type: 'bill',
-                  id,
+                  id: bill.id,
+                  billCode: bill.billCode,
                   queue: visibleBills
                     .filter((bill) => bill.status === 'pending')
                     .map((bill) => bill.id),

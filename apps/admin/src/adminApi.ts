@@ -187,6 +187,26 @@ export function getBill(id: string, signal: AbortSignal) {
   return read<BillRow>(billPath(id), signal);
 }
 
+export function getBillsPage(
+  { from, to, status, cursor }: {
+    from?: string;
+    to?: string;
+    status: 'all' | 'pending' | 'approved';
+    cursor?: string;
+  },
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({ status });
+  if (from && to) {
+    params.set('from', from);
+    params.set('to', to);
+  }
+  if (cursor) params.set('cursor', cursor);
+  return read<ApiPage<BillRow> & { count: number; totalVnd: number }>(
+    `bills?${params}`, signal,
+  );
+}
+
 const appointmentPath = (id: string) =>
   `appointments/${encodeURIComponent(id)}`;
 const billPath = (id: string) => `bills/${encodeURIComponent(id)}`;

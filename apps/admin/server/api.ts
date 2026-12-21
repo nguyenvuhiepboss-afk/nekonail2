@@ -4,7 +4,7 @@ import { loginPage } from './login-page.ts';
 import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, BillFilter, PageFilter } from './d1.ts';
 
-import { ApiProblem, idPattern, isDate } from './http.ts';
+import { ApiProblem, idPattern, invalid, isDate } from './http.ts';
 import { handlePhase2 } from './phase2.ts';
 import { exportCsv } from './exports.ts';
 import { handlePhase3 } from './phase3.ts';
@@ -94,7 +94,7 @@ export async function handleAdminRequest(
       return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
     const { user } = session;
-    if (user.role !== 'admin' || !user.isActive) {
+    if (!user.isActive || (user.role !== 'admin' && path !== '/api/auth/password')) {
       return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     }
     if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
@@ -104,6 +104,7 @@ export async function handleAdminRequest(
       if (request.method !== 'POST') {
         return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
       }
+      if (url.searchParams.size > 0) invalid('query');
       await changePassword(request, db, user.id, now, options.minPasswordLength);
       console.info(JSON.stringify({ event: 'admin_password_changed', userId: user.id, requestId }));
       return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });

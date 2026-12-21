@@ -111,6 +111,9 @@ export async function handlePhase3(
   const usersRoute = path === '/api/users';
   const target = path.match(/^\/api\/users\/([^/]+)(\/commissions)?$/);
   if (!storeRoute && !usersRoute && !target) return;
+  if (repository.staffScope !== null) {
+    throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  }
   if (target && !idPattern.test(target[1])) missing();
   if (storeRoute) allow(method, 'GET', 'PATCH');
   else if (usersRoute) allow(method, 'GET', 'POST');

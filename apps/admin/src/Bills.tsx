@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { preparePhoto, validatePhoto } from './billPhoto';
-import type { StaffMember } from './adminApi';
+import { getBillsPage, type StaffMember } from './adminApi';
 import { Icon } from './Icons';
 import {
   billDate,
@@ -17,6 +17,7 @@ import {
   type Payment,
   type Period,
 } from './model';
+import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import {
   amountOf,
   Empty,
@@ -68,6 +69,7 @@ export default function Bills({
   setFilters,
   rows,
   users,
+  staffSession,
   demo,
   onCreate,
   open,
@@ -76,9 +78,10 @@ export default function Bills({
   setFilters: (filters: BillFilters) => void;
   rows: BillRow[];
   users: ReadonlyMap<string, string>;
+  staffSession?: AdminReadSession;
   demo: boolean;
   onCreate?: () => void;
-  open: (id: string) => void;
+  open: (bill: BillRow) => void;
 }) {
   const range = filterRange(filters);
   const { period, status, staffId } = filters;
@@ -90,7 +93,7 @@ export default function Bills({
     >
       <Heading
         kicker="Giao dịch"
-        title="Bill khách hàng"
+        title={staffSession ? 'Bill của tôi' : 'Bill khách hàng'}
         subtitle="Số tiền và trạng thái duyệt"
         id="title-bills"
         demo={demo}
@@ -101,15 +104,12 @@ export default function Bills({
           Ghi bill mới
         </button>
       )}
-      <div className="card pad bill-summary">
-        <small>Tổng bill đang xem</small>
-        <div className="row" aria-live="polite">
-          <strong>
-            {money(rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0))}
-          </strong>
-          <span className="pill">{rows.length} bill</span>
-        </div>
-      </div>
+      {!staffSession && (
+        <BillSummary
+          totalVnd={rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0)}
+          count={rows.length}
+        />
+      )}
       <div className="card pad bill-filter-card">
         <div className="bill-period-card">
           <div
@@ -171,54 +171,138 @@ export default function Bills({
             </button>
           ))}
         </div>
-        <label className="bill-staff-filter">
-          Nhân viên làm
-          <select
-            value={staffId}
-            onChange={(event) =>
-              setFilters({ ...filters, staffId: event.target.value })
-            }
-          >
-            <option value="">Tất cả nhân viên</option>
-            {[...users].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!staffSession && (
+          <label className="bill-staff-filter">
+            Nhân viên làm
+            <select
+              value={staffId}
+              onChange={(event) =>
+                setFilters({ ...filters, staffId: event.target.value })
+              }
+            >
+              <option value="">Tất cả nhân viên</option>
+              {[...users].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
-      <div className="list">
-        {rows.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            className="card bill-card"
-            onClick={() => open(row.id)}
-          >
-            <span className="bill-top">
-              <span className="row-label">
-                <strong>
-                  {row.billCode} · {row.customer.fullName}
-                </strong>
-                <small>{billDate(row)}</small>
-                <small className="bill-staff-name">
-                  Nhân viên: {row.staffName}
-                </small>
-              </span>
-              <strong className="amount">{money(row.totalAmountVnd)}</strong>
-            </span>
-            <span className="bill-foot">
-              <span>
-                {payments[row.paymentMethod]} · {row.images.length} ảnh
-              </span>
-              <Status status={row.status} />
-            </span>
-          </button>
-        ))}
-        {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
-      </div>
+      {!staffSession ? (
+        <BillList rows={rows} open={open} />
+      ) : range || period === 'all' ? (
+        <StaffBillResults
+          key={JSON.stringify([range, status])}
+          from={range?.[0]}
+          to={range?.[1]}
+          status={status}
+          session={staffSession}
+          open={open}
+        />
+      ) : (
+        <Empty>{period === 'month' ? 'Chọn tháng để xem bill.' : 'Chọn ngày để xem bill.'}</Empty>
+      )}
     </section>
+  );
+}
+
+function BillSummary({ count, totalVnd }: { count: number; totalVnd: number }) {
+  return (
+    <div className="card pad bill-summary">
+      <small>Tổng bill đang xem</small>
+      <div className="row" aria-live="polite">
+        <strong>{money(totalVnd)}</strong>
+        <span className="pill">{count} bill</span>
+      </div>
+    </div>
+  );
+}
+
+function BillList({ rows, open }: { rows: BillRow[]; open: (bill: BillRow) => void }) {
+  return (
+    <div className="list">
+      {rows.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          className="card bill-card"
+          onClick={() => open(row)}
+        >
+          <span className="bill-top">
+            <span className="row-label">
+              <strong>
+                {row.billCode} · {row.customer.fullName}
+              </strong>
+              <small>{billDate(row)}</small>
+              <small className="bill-staff-name">
+                Nhân viên: {row.staffName}
+              </small>
+            </span>
+            <strong className="amount">{money(row.totalAmountVnd)}</strong>
+          </span>
+          <span className="bill-foot">
+            <span>
+              {payments[row.paymentMethod]} · {row.images.length} ảnh
+            </span>
+            <Status status={row.status} />
+          </span>
+        </button>
+      ))}
+      {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
+    </div>
+  );
+}
+
+function StaffBillResults({
+  from, to, status, session, open,
+}: {
+  from?: string;
+  to?: string;
+  status: BillFilters['status'];
+  session: AdminReadSession;
+  open: (bill: BillRow) => void;
+}) {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const results = useRef<HTMLDivElement>(null);
+  const cursor = cursors.at(-1);
+  const load = useCallback(
+    (signal: AbortSignal) => getBillsPage({ from, to, status, cursor }, signal),
+    [from, to, status, cursor],
+  );
+
+  function changePage(next: string[]) {
+    results.current?.focus();
+    setCursors(next);
+  }
+
+  return (
+    <div ref={results} tabIndex={-1} role="region" aria-label="Kết quả lọc bill">
+      <Phase3Query load={load} session={session}>
+        {({ items, nextCursor, count, totalVnd }) => (
+          <>
+            <BillSummary count={count} totalVnd={totalVnd} />
+            <BillList rows={items} open={open} />
+            {(cursor || nextCursor) && (
+              <nav className="bill-review-nav" aria-label="Phân trang bill">
+                <button className="secondary" type="button" disabled={!cursor}
+                  onClick={() => changePage(cursors.slice(0, -1))}>
+                  Trang trước
+                </button>
+                <span>Trang {cursors.length + 1}</span>
+                <button className="secondary" type="button" disabled={!nextCursor}
+                  onClick={() => {
+                    if (nextCursor) changePage([...cursors, nextCursor]);
+                  }}>
+                  Trang sau
+                </button>
+              </nav>
+            )}
+          </>
+        )}
+      </Phase3Query>
+    </div>
   );
 }
 
