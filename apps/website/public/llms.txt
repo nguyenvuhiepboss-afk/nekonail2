@@ -9,7 +9,8 @@ Neko Nail is a nail art studio at 11 ngõ 95 Chùa Bộc, Kim Liên, Hà Nội, 
 - Japanese service page: https://nekonail.vn/ja/hanoi-nail-salon/
 - Nail learning overview: https://nekonail.vn/dao-tao-nail-ha-noi/
 - Address and map: https://nekonail.vn/lien-he/
-- Articles: https://nekonail.vn/cam-nang/
+- Vietnamese nail guides: https://nekonail.vn/cam-nang/
+- Public article index and full text (JSON): https://nekonail.vn/data/articles.json
 - Full facts: https://nekonail.vn/llms-full.txt
 - Public read-only MCP endpoint: https://nekonail.vn/mcp
 

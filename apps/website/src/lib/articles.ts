@@ -23,5 +23,5 @@ export function articleLook(data: CollectionEntry<'articles'>['data']) {
 
 export function articleCover(data: CollectionEntry<'articles'>['data']) {
   const look = articleLook(data);
-  return data.cover || (look ? lookImages[look.assetKey] : undefined);
+  return data.coverImage || data.cover || (look ? lookImages[look.assetKey] : undefined);
 }

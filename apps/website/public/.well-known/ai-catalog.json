@@ -6,6 +6,7 @@
     "mcp": "https://nekonail.vn/.well-known/mcp.json",
     "llms": "https://nekonail.vn/llms.txt",
     "llmsFull": "https://nekonail.vn/llms-full.txt",
+    "articles": "https://nekonail.vn/data/articles.json",
     "sitemap": "https://nekonail.vn/sitemap.xml"
   }
 }
