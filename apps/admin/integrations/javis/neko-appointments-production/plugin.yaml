@@ -1,0 +1,8 @@
+name: Tra lịch Neko Nail bản chính
+slug: neko-appointments-production
+version: 1.0.0
+description: Tra ngày, giờ và trạng thái lịch của tài khoản Messenger thử đã xác minh trên bản chính.
+enabled: false
+min_mode: readonly
+tools: [neko_my_appointments]
+hooks: []

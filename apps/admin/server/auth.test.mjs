@@ -4,7 +4,7 @@ import test from 'node:test';
 import { clock, origin, setup } from './admin-test-harness.mjs';
 import { changePassword, sessionCookie } from './auth.ts';
 import { handleAdminRequest } from './api.ts';
-import { hashPassword } from './password.ts';
+import { hashPassword, verifyPassword } from './password.ts';
 
 const password = randomBytes(32).toString('base64url');
 const passwordHash = await hashPassword(password);
@@ -174,6 +174,55 @@ test('an existing shared counter does not interrupt independent login or passwor
     body: JSON.stringify({ currentPassword: password, newPassword: randomBytes(32).toString('base64url') }),
   });
   assert.equal(changed.status, 200);
+});
+
+test('staff password changes require the current password and affect only the session owner', async (t) => {
+  const { request, sqlite } = configure(t);
+  const setPassword = sqlite.prepare('UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?');
+  const insertSession = sqlite.prepare('INSERT INTO admin_sessions VALUES (?, ?, ?)');
+  const otherPassword = randomBytes(32).toString('base64url');
+  const otherHash = await hashPassword(otherPassword);
+  setPassword.run(passwordHash, 'u1');
+  setPassword.run(otherHash, 'u2');
+  const staffCookie = (id) => {
+    const token = randomBytes(32).toString('hex');
+    insertSession.run(createHash('sha256').update(token).digest('hex'), id, clock().getTime() / 1000 + 3600);
+    return `${sessionCookie}=${token}`;
+  };
+  const first = staffCookie('u1');
+  const second = staffCookie('u1');
+  const other = staffCookie('u2');
+  const admin = getCookie(await signIn(request));
+  const newPassword = randomBytes(32).toString('base64url');
+  const change = (cookie, body, route = '/api/auth/password', source = origin) =>
+    request(route, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: source, Cookie: cookie },
+      body: JSON.stringify({ currentPassword: password, newPassword, ...body }),
+    });
+  const getCredential = sqlite.prepare('SELECT password_hash FROM admin_credentials WHERE user_id = ?');
+  const sessionCount = sqlite.prepare('SELECT count(*) AS n FROM admin_sessions WHERE user_id = ?');
+
+  const wrong = await change(first, { currentPassword: otherPassword });
+  assert.equal(wrong.status, 422);
+  assert.equal((await wrong.json()).error.code, 'INVALID_CURRENT_PASSWORD');
+  assert.equal((await change(first, {}, undefined, 'https://other.example.invalid')).status, 403);
+  assert.equal((await change(first, { userId: 'u2' })).status, 422);
+  assert.equal((await change(other, { currentPassword: otherPassword }, '/api/auth/password?userId=u0')).status, 422);
+  assert.equal(getCredential.get('u1').password_hash, passwordHash);
+  assert.equal(sessionCount.get('u1').n, 2);
+
+  const changed = await change(first);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), { data: { authenticated: false } });
+  assert.match(changed.headers.get('Set-Cookie'), /Max-Age=0$/);
+  assert.equal(await verifyPassword(newPassword, getCredential.get('u1').password_hash), true);
+  assert.equal(getCredential.get('u2').password_hash, otherHash);
+  assert.equal(getCredential.get('u0').password_hash, passwordHash);
+  assert.equal(sessionCount.get('u1').n, 0);
+  assert.equal(sessionCount.get('u2').n, 1);
+  assert.equal((await change(second)).status, 401);
+  assert.equal((await request('/api/me', { headers: { Cookie: admin } })).status, 200);
 });
 
 test('expiry and password rotation invalidate all applicable sessions', async (t) => {

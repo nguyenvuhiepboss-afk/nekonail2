@@ -3,6 +3,7 @@ import {
   addDays,
   commissionAt,
   displayDate,
+  isMaskedPhone,
   normalizePhone,
   roles,
   store,
@@ -42,7 +43,22 @@ export default function Settings({
   openAccount: () => void;
   notify: (message: string) => void;
 }) {
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  if (session?.user.role === 'staff') {
+    return (
+      <section className="page active" id="page-settings" aria-labelledby="title-settings">
+        <Heading
+          kicker="Thiết lập"
+          title="Cài đặt"
+          subtitle="Quản lý mật khẩu của bạn"
+          id="title-settings"
+          demo={false}
+        />
+        <div className="session-actions">
+          <PasswordAction session={session} label="Đặt lại mật khẩu" />
+        </div>
+      </section>
+    );
+  }
 
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
@@ -127,19 +143,26 @@ export default function Settings({
         ))}
       </div>
       {session ? (
-        <>
-          <div className="session-actions">
-            <button className="secondary" type="button" onClick={() => setPasswordOpen(true)}>Đổi mật khẩu</button>
-            <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
-          </div>
-          {passwordOpen && (
-            <Dialog title="Đổi mật khẩu" onClose={() => setPasswordOpen(false)}>
-              <PasswordForm session={session} />
-            </Dialog>
-          )}
-        </>
+        <div className="session-actions">
+          <PasswordAction session={session} label="Đổi mật khẩu" />
+          <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
+        </div>
       ) : <p className="note">Tài khoản mẫu chỉ tồn tại trong phiên xem này.</p>}
     </section>
+  );
+}
+
+function PasswordAction({ session, label }: { session: AdminReadSession; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="secondary" type="button" onClick={() => setOpen(true)}>{label}</button>
+      {open && (
+        <Dialog title={label} onClose={() => setOpen(false)}>
+          <PasswordForm session={session} />
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -422,6 +445,11 @@ export function CreateAccount({
         if (isAdmin && !/^[^@\s]+@[^@\s]+$/.test(draft.email ?? '')) {
           action.setError('Nhập email hợp lệ cho tài khoản quản trị.');
           emailRef.current?.focus();
+          return;
+        }
+        if (draft.phoneRaw && isMaskedPhone(draft.phoneRaw)) {
+          action.setError('Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.');
+          phoneRef.current?.focus();
           return;
         }
         if (!isAdmin) {

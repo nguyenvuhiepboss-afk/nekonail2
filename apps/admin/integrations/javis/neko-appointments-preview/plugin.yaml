@@ -1,0 +1,8 @@
+name: Tra lịch Neko Nail bản thử
+slug: neko-appointments-preview
+version: 1.0.0
+description: Tra ngày, giờ và trạng thái lịch của khách Messenger đã xác minh trên bản thử.
+enabled: false
+min_mode: readonly
+tools: [neko_preview_my_appointments]
+hooks: []

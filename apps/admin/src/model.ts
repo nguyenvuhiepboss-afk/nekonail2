@@ -170,11 +170,29 @@ export function inRange(date: string, range: ReturnType<typeof dateRange>) {
 
 export const normalizePhone = (phone: string) =>
   phone.replace(/\s/g, '').replace(/^\+84/, '0');
-export const matchesCustomer = (customer: CustomerSummary, term: string) =>
-  customer.fullName
-    .toLocaleLowerCase('vi')
-    .includes(term.trim().toLocaleLowerCase('vi')) ||
-  normalizePhone(customer.phoneRaw).includes(normalizePhone(term.trim()));
+export const isMaskedPhone = (phone: string) => /[xX*•…]/.test(phone);
+export const matchesCustomer = (
+  customer: CustomerSummary,
+  term: string,
+  options?: { allowPhone?: boolean },
+) => {
+  const trimmed = term.trim();
+  if (!trimmed) return true;
+  const allowPhone = options?.allowPhone ?? true;
+  if (!allowPhone) {
+    const stripped = trimmed.replace(/[ \t\u00a0().-]+/g, '');
+    if ((stripped.match(/\d/g)?.length ?? 0) >= 2) return false;
+    return customer.fullName
+      .toLocaleLowerCase('vi')
+      .includes(trimmed.toLocaleLowerCase('vi'));
+  }
+  return (
+    customer.fullName
+      .toLocaleLowerCase('vi')
+      .includes(trimmed.toLocaleLowerCase('vi')) ||
+    normalizePhone(customer.phoneRaw).includes(normalizePhone(trimmed))
+  );
+};
 
 export const appointmentOrder = (a: Appointment, b: Appointment) =>
   a.appointmentDate.localeCompare(b.appointmentDate) ||

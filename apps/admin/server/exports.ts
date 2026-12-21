@@ -18,6 +18,9 @@ export async function exportCsv(
   kind: 'bills' | 'customers', params: URLSearchParams, filter: BillFilter, db: AdminDatabase,
   repository: AdminRepository, actor: string, requestId: string, now: Date,
 ) {
+  if (kind === 'customers' && repository.staffScope !== null) {
+    throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  }
   const allowed = kind === 'bills' ? ['from', 'to', 'status', 'staffId'] : ['q'];
   for (const field of params.keys()) {
     if (!allowed.includes(field) || params.getAll(field).length !== 1) invalid(field);

@@ -16,6 +16,7 @@ export default function Home({
   appointments,
   bills,
   summary,
+  personalRevenue,
   demo,
   showCalendar,
   addAppointment,
@@ -27,6 +28,7 @@ export default function Home({
   appointments: AppointmentRow[];
   bills: BillRow[];
   summary?: TodaySummary;
+  personalRevenue: boolean;
   demo: boolean;
   showCalendar: () => void;
   addAppointment?: () => void;
@@ -64,7 +66,7 @@ export default function Home({
       />
       <div className="metrics home-metrics">
         <Metric
-          label="Doanh thu hôm nay"
+          label={personalRevenue ? 'Doanh thu của tôi hôm nay' : 'Doanh thu hôm nay'}
           value={compactMoney(revenue)}
           caption={`${summary?.approvedCount ?? approved.length} bill đã duyệt`}
           featured

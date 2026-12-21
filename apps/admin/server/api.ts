@@ -1,9 +1,10 @@
 import { changePassword, login, readSession, revokeSession, sessionCleared } from './auth.ts';
+import { handleCustomerLinkAdminRoute } from './customer-links.ts';
 import { loginPage } from './login-page.ts';
 import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, BillFilter, PageFilter } from './d1.ts';
 
-import { ApiProblem, idPattern, isDate } from './http.ts';
+import { ApiProblem, idPattern, invalid, isDate } from './http.ts';
 import { handlePhase2 } from './phase2.ts';
 import { exportCsv } from './exports.ts';
 import { handlePhase3 } from './phase3.ts';
@@ -11,6 +12,7 @@ import type { Phase2Options } from './phase2.ts';
 
 export interface AdminRequestOptions extends Phase2Options {
   minPasswordLength?: number;
+  allowedMessengerPageIds?: string;
 }
 
 const loginAssets = new Set([
@@ -92,7 +94,7 @@ export async function handleAdminRequest(
       return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
     const { user } = session;
-    if (user.role !== 'admin' || !user.isActive) {
+    if (!user.isActive || (user.role !== 'admin' && path !== '/api/auth/password')) {
       return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     }
     if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
@@ -102,13 +104,24 @@ export async function handleAdminRequest(
       if (request.method !== 'POST') {
         return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
       }
+      if (url.searchParams.size > 0) invalid('query');
       await changePassword(request, db, user.id, now, options.minPasswordLength);
       console.info(JSON.stringify({ event: 'admin_password_changed', userId: user.id, requestId }));
       return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
     }
 
-    const repository = new AdminRepository(db);
+    const repository = new AdminRepository(db, { viewerRole: user.role, viewerId: user.id });
     if (!isApi) return next();
+    const customerLinkResponse = await handleCustomerLinkAdminRoute(
+      request,
+      path,
+      db,
+      user.id,
+      requestId,
+      { allowedMessengerPageIds: options.allowedMessengerPageIds },
+      options.now?.() ?? new Date(),
+    );
+    if (customerLinkResponse) return customerLinkResponse;
     if (options.phase2) {
       if (path === '/api/bills.csv' || path === '/api/customers.csv') {
         const kind = path === '/api/bills.csv' ? 'bills' : 'customers';
@@ -222,8 +235,10 @@ function pageFilter(params: URLSearchParams): PageFilter | null {
 
 function billFilter(params: URLSearchParams, page = pageFilter(params)): BillFilter | null {
   const status = params.get('status') ?? undefined;
-  const staffId = params.get('staffId') ?? undefined;
-  if (page === null || !isBillStatus(status) || (staffId !== undefined && !idPattern.test(staffId))) return null;
+  const staffIds = params.getAll('staffId');
+  const staffId = staffIds[0];
+  if (page === null || !isBillStatus(status) || staffIds.length > 1
+      || (staffId !== undefined && !idPattern.test(staffId))) return null;
   return { ...page, status, staffId };
 }
 
