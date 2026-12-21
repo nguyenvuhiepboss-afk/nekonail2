@@ -93,8 +93,18 @@ async function credentials(request: Request, form: boolean, minPasswordLength = 
     body = await jsonBody(request, fields);
   }
   const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
-  if (!usernamePattern.test(username) || !validPassword(body.password, minPasswordLength)) invalid('credentials');
-  return { username, password: body.password };
+  const validUsername = usernamePattern.test(username);
+  const password = body.password;
+  const passwordIsValid = validPassword(password, minPasswordLength);
+  if (!validUsername || !passwordIsValid) {
+    if (!form) invalid('credentials');
+    const message = 'Dữ liệu không hợp lệ.';
+    const invalidFields: Record<string, string> = {};
+    if (!validUsername) invalidFields.username = message;
+    if (!passwordIsValid) invalidFields.password = message;
+    throw new ApiProblem(422, 'VALIDATION', message, { fields: invalidFields });
+  }
+  return { username, password };
 }
 
 // Check and consume both budgets in one D1 write. Concurrent requests cannot

@@ -130,21 +130,25 @@ export default function Bills({
             ))}
           </div>
           {period !== 'all' && (
-            <label id="bill-period-label" htmlFor="bill-period-value">
-              {period === 'week'
-                ? 'Chọn một ngày trong tuần'
-                : period === 'month'
-                  ? 'Chọn tháng'
-                  : 'Chọn ngày'}
+            <Field
+              label={
+                period === 'week'
+                  ? 'Chọn một ngày trong tuần'
+                  : period === 'month'
+                    ? 'Chọn tháng'
+                    : 'Chọn ngày'
+              }
+            >
               <input
                 id="bill-period-value"
                 type={period === 'month' ? 'month' : 'date'}
                 value={filters[period]}
+                aria-describedby={period === 'week' && range ? 'bill-period-caption' : undefined}
                 onChange={(event) =>
                   setFilters({ ...filters, [period]: event.target.value })
                 }
               />
-            </label>
+            </Field>
           )}
           {period === 'all' && <small id="bill-period-caption">Mọi ngày</small>}
           {period === 'week' && range && (
@@ -172,22 +176,23 @@ export default function Bills({
           ))}
         </div>
         {!staffSession && (
-          <label className="bill-staff-filter">
-            Nhân viên làm
-            <select
-              value={staffId}
-              onChange={(event) =>
-                setFilters({ ...filters, staffId: event.target.value })
-              }
-            >
-              <option value="">Tất cả nhân viên</option>
-              {[...users].map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="bill-staff-filter">
+            <Field label="Nhân viên làm">
+              <select
+                value={staffId}
+                onChange={(event) =>
+                  setFilters({ ...filters, staffId: event.target.value })
+                }
+              >
+                <option value="">Tất cả nhân viên</option>
+                {[...users].map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
         )}
       </div>
       {!staffSession ? (

@@ -82,10 +82,16 @@ button {
   cursor: pointer;
   font-weight: 700;
 }
-input:user-invalid {
+input:is([aria-invalid='true'], :user-invalid) {
   border-color: var(--error);
   border-style: dashed;
   background: var(--error-surface);
+}
+.field-error {
+  margin: 0;
+  color: var(--error);
+  font-size: .875rem;
+  font-weight: 700;
 }
 button:hover {
   background: #542330;

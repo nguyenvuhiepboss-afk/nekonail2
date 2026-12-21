@@ -174,7 +174,7 @@ export async function handleAdminRequest(
   } catch (failure) {
     if (failure instanceof ApiProblem) {
       response = isLoginPage
-        ? loginPage(failure.status, failure.code, failure.headers)
+        ? loginPage(failure.status, failure.code, failure.headers, false, failure.details?.fields)
         : error(failure.status, failure.code, failure.message, failure.headers, failure.details);
     } else {
       console.error(JSON.stringify({ event: 'admin_request_failed', code: 'UNAVAILABLE', requestId }));
