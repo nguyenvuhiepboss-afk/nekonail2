@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { clock, origin, setup } from './admin-test-harness.mjs';
 import { changePassword, sessionCookie } from './auth.ts';
@@ -53,11 +54,36 @@ test('login branding loads before sign-in while other assets remain protected', 
   const { request } = configure(t);
   const page = await (await request('/login')).text();
   assert.match(page, /<img[^>]+src="\/admin-icons\/neko-wordmark\.png"[^>]+alt="Neko Nail"/);
-  assert.match(page, /rel="icon"[^>]+href="\/favicon\.ico"/);
-  assert.match(page, /rel="apple-touch-icon"[^>]+href="\/apple-touch-icon\.png"/);
+  const shell = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const manifestPath = '/manifest.webmanifest?v=neko-cat-v1';
+  const iconPath = (size) => `/admin-icons/neko-cat-v1-${size}.png`;
+  for (const html of [page, shell]) {
+    for (const [rel, path, size] of [
+      ['manifest', manifestPath],
+      ['icon', iconPath(16), 16],
+      ['icon', iconPath(32), 32],
+      ['apple-touch-icon', iconPath(180), 180],
+    ]) {
+      const link = html.match(/<link\b[^>]*>/g).find((tag) =>
+        tag.includes(`rel="${rel}"`) && tag.includes(`href="${path}"`));
+      assert.ok(link, `Missing ${rel} link to ${path}`);
+      if (size) assert.ok(link.includes(`sizes="${size}x${size}"`), path);
+    }
+  }
+
+  const manifest = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.display, 'standalone');
+  for (const size of [192, 512]) {
+    assert.ok(manifest.icons.some(({ src, sizes, type }) =>
+      src === iconPath(size) && sizes === `${size}x${size}` && type === 'image/png'));
+  }
 
   for (const path of ['/admin-icons/neko-wordmark.png', '/favicon.ico',
-    '/admin-icons/favicon-16.png', '/admin-icons/favicon-32.png', '/apple-touch-icon.png']) {
+    '/admin-icons/favicon-16.png', '/admin-icons/favicon-32.png', '/apple-touch-icon.png', manifestPath,
+    ...[16, 32, 180, 192, 512].map(iconPath)]) {
     assert.equal(await (await request(path)).text(), 'shell', path);
     const head = await request(path, { method: 'HEAD' });
     assert.equal(head.status, 200, path);
@@ -65,7 +91,7 @@ test('login branding loads before sign-in while other assets remain protected', 
     assert.equal((await request(path, { method: 'POST' })).status, 401, path);
   }
   for (const path of ['/admin-icons/neko-wordmark.png/extra', '/admin-icons/neko-192.png',
-    '/manifest.webmanifest', '/assets/index.js']) {
+    `${iconPath(192)}/extra`, '/manifest.webmanifest/extra', '/assets/index.js']) {
     assert.equal((await request(path)).status, 401, path);
   }
 });
