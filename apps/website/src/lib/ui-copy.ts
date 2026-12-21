@@ -74,7 +74,7 @@ export const uiCopy = {
     "ja": "ネイルスタジオ · ハノイ、チュアボック"
   },
   "intro": {
-    "vi": "Phong cách nail art Hàn - Nhật đáng yêu, màu thạch trong veo và nét vẽ mảnh tỉ mỉ. Mỗi bộ móng được chăm chút theo đúng gu riêng của bạn.",
+    "vi": "Neko Nail là tiệm nail ở Chùa Bộc, Hà Nội dành cho bạn mê phong cách Hàn - Nhật đáng yêu, màu thạch trong veo và nét vẽ mảnh. Bạn có thể xem mẫu móng thật, tra bảng giá rồi nhắn tiệm để đặt lịch theo mẫu mình thích.",
     "en": "Charming Korean and Japanese nail art with sheer syrup shades and delicate hand-painted details, tailored to your personal style.",
     "ko": "사랑스러운 한·일 감성 네일 아트. 투명한 시럽 컬러와 섬세한 손그림으로 당신만의 분위기를 담아요.",
     "ja": "可愛らしい韓国・日本風ネイルアート。透明感のあるシアーカラーと繊細なアートを、あなたらしく仕上げます。"

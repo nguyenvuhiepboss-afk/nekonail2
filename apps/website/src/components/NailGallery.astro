@@ -5,15 +5,20 @@ import { ROUTES } from '../data/routes';
 import { lookImages } from '../lib/images';
 import CatMark from './CatMark.astro';
 import FilterBar from './FilterBar.astro';
+
+interface Props { standalone?: boolean }
+const { standalone = false } = Astro.props;
+const Heading = standalone ? 'h1' : 'h2';
 const options = Object.entries(GALLERY_FILTERS).map(([value, label]) => ({ value, label: label.vi }));
 ---
 <section id="mau-nail" class="main-section" data-filter-group aria-labelledby="gallery-title">
   <div class="section-head">
     <div>
       <p class="eyebrow">Thư viện mẫu thật</p>
-      <h2 class="section-title heading-with-cat" id="gallery-title">
-        Mẫu nail nhà <span>Neko <CatMark size={28} /></span>
-      </h2>
+      <Heading class="section-title heading-with-cat" id="gallery-title">
+        {standalone ? 'Mẫu nail Hàn - Nhật tại ' : 'Mẫu nail nhà '}<span>Neko <CatMark size={28} /></span>
+      </Heading>
+      {standalone && <p class="section-lead">Xem các bộ móng Neko Nail đã làm tại Chùa Bộc, Hà Nội. Chọn nhóm bạn thích để xem cách tiệm phối màu, vẽ họa tiết và đính điểm nhấn. Bạn có thể chọn một mẫu hoặc gửi ảnh của riêng mình để hỏi giá và đặt lịch.</p>}
     </div>
     <FilterBar label="Lọc mẫu nail theo phong cách" options={options} />
   </div>
