@@ -3,6 +3,7 @@ import {
   addDays,
   commissionAt,
   displayDate,
+  isMaskedPhone,
   normalizePhone,
   roles,
   store,
@@ -422,6 +423,11 @@ export function CreateAccount({
         if (isAdmin && !/^[^@\s]+@[^@\s]+$/.test(draft.email ?? '')) {
           action.setError('Nhập email hợp lệ cho tài khoản quản trị.');
           emailRef.current?.focus();
+          return;
+        }
+        if (draft.phoneRaw && isMaskedPhone(draft.phoneRaw)) {
+          action.setError('Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.');
+          phoneRef.current?.focus();
           return;
         }
         if (!isAdmin) {

@@ -595,6 +595,7 @@ export default function App({
               jump={calendarJump}
               choosingBill={choosingBill}
               demo={!!demo}
+              allowPhoneSearch={session?.user.role !== 'staff'}
               editing={
                 writable
                   ? {

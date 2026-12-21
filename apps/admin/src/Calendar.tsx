@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from './Icons';
 import {
   displayDate,
+  isMaskedPhone,
   matchesCustomer,
   money,
   normalizePhone,
@@ -32,6 +33,7 @@ interface CalendarProps {
   jump: { day: string; focus: boolean; key: number };
   choosingBill: boolean;
   demo: boolean;
+  allowPhoneSearch?: boolean;
   editing?: {
     addDay: (day: string) => void;
     save: (
@@ -52,6 +54,7 @@ export default function Calendar({
   jump,
   choosingBill,
   demo,
+  allowPhoneSearch = true,
   editing,
   bill,
 }: CalendarProps) {
@@ -67,7 +70,9 @@ export default function Calendar({
   const visible = appointments.filter(
     (appointment) =>
       appointment.status === 'active' &&
-      matchesCustomer(appointment.customer, query),
+      matchesCustomer(appointment.customer, query, {
+        allowPhone: allowPhoneSearch,
+      }),
   );
   if (editing && !query.trim())
     for (const day of [...days, activeDay]) groups.set(day, []);
@@ -172,7 +177,7 @@ export default function Calendar({
             </div>
           )}
           <SearchBox
-            label="Tìm tên hoặc SĐT"
+            label={allowPhoneSearch ? 'Tìm tên hoặc SĐT' : 'Tìm tên khách'}
             value={query}
             onChange={setQuery}
           />
@@ -381,12 +386,15 @@ function InlineAppointment({
     const phoneField = event.currentTarget.elements.namedItem(
       'phone',
     ) as HTMLInputElement;
-    if (!fullName || !/^0\d{9}$/.test(normalizePhone(phoneRaw))) {
+    const masked = isMaskedPhone(phoneRaw);
+    if (!fullName || masked || !/^0\d{9}$/.test(normalizePhone(phoneRaw))) {
       const field = fullName ? phoneField : nameField;
       field.setCustomValidity(
-        fullName
-          ? 'Nhập số điện thoại 10 chữ số hoặc bắt đầu bằng +84.'
-          : 'Nhập tên khách.',
+        !fullName
+          ? 'Nhập tên khách.'
+          : masked
+            ? 'Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.'
+            : 'Nhập số điện thoại 10 chữ số hoặc bắt đầu bằng +84.',
       );
       field.reportValidity();
       return;

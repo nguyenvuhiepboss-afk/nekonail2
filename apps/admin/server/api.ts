@@ -1,4 +1,5 @@
 import { changePassword, login, readSession, revokeSession, sessionCleared } from './auth.ts';
+import { handleCustomerLinkAdminRoute } from './customer-links.ts';
 import { loginPage } from './login-page.ts';
 import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, BillFilter, PageFilter } from './d1.ts';
@@ -11,6 +12,7 @@ import type { Phase2Options } from './phase2.ts';
 
 export interface AdminRequestOptions extends Phase2Options {
   minPasswordLength?: number;
+  allowedMessengerPageIds?: string;
 }
 
 const loginAssets = new Set([
@@ -107,8 +109,18 @@ export async function handleAdminRequest(
       return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
     }
 
-    const repository = new AdminRepository(db);
+    const repository = new AdminRepository(db, { viewerRole: user.role, viewerId: user.id });
     if (!isApi) return next();
+    const customerLinkResponse = await handleCustomerLinkAdminRoute(
+      request,
+      path,
+      db,
+      user.id,
+      requestId,
+      { allowedMessengerPageIds: options.allowedMessengerPageIds },
+      options.now?.() ?? new Date(),
+    );
+    if (customerLinkResponse) return customerLinkResponse;
     if (options.phase2) {
       if (path === '/api/bills.csv' || path === '/api/customers.csv') {
         const kind = path === '/api/bills.csv' ? 'bills' : 'customers';
@@ -222,8 +234,10 @@ function pageFilter(params: URLSearchParams): PageFilter | null {
 
 function billFilter(params: URLSearchParams, page = pageFilter(params)): BillFilter | null {
   const status = params.get('status') ?? undefined;
-  const staffId = params.get('staffId') ?? undefined;
-  if (page === null || !isBillStatus(status) || (staffId !== undefined && !idPattern.test(staffId))) return null;
+  const staffIds = params.getAll('staffId');
+  const staffId = staffIds[0];
+  if (page === null || !isBillStatus(status) || staffIds.length > 1
+      || (staffId !== undefined && !idPattern.test(staffId))) return null;
   return { ...page, status, staffId };
 }
 
