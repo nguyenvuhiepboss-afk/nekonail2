@@ -1020,6 +1020,69 @@ async function main() {
       }
     });
 
+    await runCheck('6d. Google Tag Manager', 'GTM-KZS8XJ2R loads once per route with strict CSP hash and zero violations', async () => {
+      const crypto = await import('node:crypto');
+      const gtmSrc = 'https://www.googletagmanager.com/gtm.js?id=GTM-KZS8XJ2R';
+      const headersText = fs.readFileSync(path.join(WEBSITE_DIR, 'public/_headers'), 'utf8');
+      const cspLine = headersText.split('\n').find(line => line.trim().startsWith('Content-Security-Policy:')) ?? '';
+      assert.ok(cspLine.includes('https://www.googletagmanager.com'), 'CSP missing googletagmanager.com');
+      const scriptSrc = cspLine.match(/script-src\s+([^;]+)/)?.[1] ?? '';
+      assert.ok(!scriptSrc.includes("'unsafe-inline'"), 'script-src must not use unsafe-inline');
+
+      const allHtml = [];
+      for (const route of ALL_ROUTES) {
+        const res = await fetch(`${baseUrl}${route}`);
+        assert.equal(res.status, 200, route);
+        const html = await res.text();
+        allHtml.push({ route, html });
+        const matches = html.match(/googletagmanager\.com\/gtm\.js\?id=GTM-KZS8XJ2R/g) ?? [];
+        assert.equal(matches.length, 1, `${route} expected 1 GTM script, got ${matches.length}`);
+        const inlineMatch = html.match(/<script>([\s\S]*?window\.dataLayer[\s\S]*?)<\/script>/);
+        assert.ok(inlineMatch, `${route} missing GTM inline init script`);
+        const expectedHash = `'sha256-${crypto.createHash('sha256').update(inlineMatch[1], 'utf8').digest('base64')}'`;
+        assert.ok(scriptSrc.includes(expectedHash), `${route} CSP script-src missing ${expectedHash}`);
+      }
+
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        const gtmRequests = [];
+        let gtmStatus = null;
+        await page.addInitScript(() => {
+          window.gtmCspViolations = [];
+          document.addEventListener('securitypolicyviolation', event => {
+            window.gtmCspViolations.push(`${event.effectiveDirective}: ${event.blockedURI}`);
+          });
+        });
+        page.on('request', req => {
+          if (req.url() === gtmSrc) gtmRequests.push(req.url());
+        });
+        page.on('response', res => {
+          if (res.url() === gtmSrc) gtmStatus = res.status();
+        });
+        await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' }).catch(() => {});
+        await page.waitForTimeout(1000);
+        const state = await page.evaluate(() => ({
+          tagCount: document.querySelectorAll('head script[src="https://www.googletagmanager.com/gtm.js?id=GTM-KZS8XJ2R"]').length,
+          hasDataLayer: Array.isArray(window.dataLayer),
+          hasGtag: typeof window.gtag === 'function',
+          containerLoaded: Boolean(window.google_tag_manager?.['GTM-KZS8XJ2R']),
+          violations: window.gtmCspViolations,
+        }));
+        assert.equal(state.tagCount, 1);
+        assert.equal(gtmRequests.length, 1);
+        assert.equal(state.hasDataLayer, true);
+        assert.equal(state.hasGtag, true);
+        assert.deepEqual(state.violations, []);
+        if (gtmStatus === 200) {
+          assert.equal(state.containerLoaded, true, 'GTM-KZS8XJ2R did not initialize after HTTP 200');
+        }
+        return `${allHtml.length} routes verified (1 tag each, hash matched, no unsafe-inline), 0 CSP violations, gtm.js HTTP ${gtmStatus ?? 'unreachable'}`;
+      } finally {
+        await context.close();
+      }
+    });
+
     // 7. Remote MCP Server (/mcp)
     await runCheck('7a. /mcp Streamable HTTP protocol & auth (401 on missing/wrong token)', 'OPTIONS 204, GET 405, initialize, tools/list (9 tools), 401 on missing/invalid Bearer token', async () => {
       const optRes = await fetch(`${baseUrl}/mcp`, { method: 'OPTIONS' });
