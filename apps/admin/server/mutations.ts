@@ -194,14 +194,40 @@ export class AdminMutations {
     changed();
   }
 
-  async createUser(input: Pick<User, 'fullName' | 'email' | 'role'>, day: string) {
+  async createUser(
+    input: {
+      fullName: string;
+      email: string | null;
+      phoneRaw: string | null;
+      phoneNormalized: string | null;
+      role: User['role'];
+    },
+    day: string,
+  ) {
     const id = crypto.randomUUID();
-    const result = await this.execute('user.create', 'user', '', id, input,
-      ['NOT EXISTS (SELECT 1 FROM users WHERE email_normalized = ?)', input.email],
-      (attempt) => [[`INSERT INTO users (id, full_name, email_normalized, role)
-        SELECT ?, ?, ?, ? WHERE ` + ownAttempt, id, input.fullName, input.email, input.role, attempt]],
+    const { fullName, email, phoneRaw, phoneNormalized, role } = input;
+    const payload = { fullName, email, phoneRaw, role };
+    const result = await this.execute('user.create', 'user', '', id, payload,
+      [
+        `(? IS NULL OR NOT EXISTS (SELECT 1 FROM users WHERE email_normalized = ?))
+         AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM users WHERE phone_normalized = ?))`,
+        email, email, phoneNormalized, phoneNormalized,
+      ],
+      (attempt) => [[
+        `INSERT INTO users (id, full_name, email_normalized, phone_raw, phone_normalized, role)
+         SELECT ?, ?, ?, ?, ?, ? WHERE ` + ownAttempt,
+        id, fullName, email, phoneRaw, phoneNormalized, role, attempt,
+      ]],
     );
-    if (!result) throw new ApiProblem(409, 'EMAIL_EXISTS', 'Email đã được cấp tài khoản.');
+    if (!result) {
+      if (email !== null && await this.query(['SELECT id FROM users WHERE email_normalized = ?', email]).first()) {
+        throw new ApiProblem(409, 'EMAIL_EXISTS', 'Email đã được cấp tài khoản.');
+      }
+      if (phoneNormalized !== null && await this.query(['SELECT id FROM users WHERE phone_normalized = ?', phoneNormalized]).first()) {
+        throw new ApiProblem(409, 'PHONE_EXISTS', 'Số điện thoại đã được cấp tài khoản.');
+      }
+      changed();
+    }
     return Response.json({ data: await this.repository.getUser(result.id, day) },
       { status: result.replayed ? 200 : 201 });
   }
@@ -210,7 +236,11 @@ export class AdminMutations {
     const role = input.role ?? null;
     const active = input.isActive === undefined ? null : Number(input.isActive);
     const result = await this.execute('user.update', 'user', id, id, input,
-      [`EXISTS (SELECT 1 FROM users WHERE id = ? AND ${preservesAdmin})`, id, role, active],
+      [
+        `EXISTS (SELECT 1 FROM users WHERE id = ? AND ${preservesAdmin}
+          AND (? IS NOT 'admin' OR is_service_account = 1 OR email_normalized IS NOT NULL))`,
+        id, role, active, role,
+      ],
       (attempt) => [[`UPDATE users SET role = coalesce(?, role), is_active = coalesce(?, is_active), updated_at = ?
         WHERE id = ? AND ${ownAttempt} AND (role IS NOT coalesce(?, role) OR is_active IS NOT coalesce(?, is_active))`,
       role, active, this.clock.toISOString(), id, attempt, role, active]],
@@ -218,6 +248,10 @@ export class AdminMutations {
     const user = await this.repository.getUser(id, day);
     if (!user) missing();
     if (!result) {
+      if (role === 'admin' && user.email === null) {
+        const message = 'Cần email hợp lệ cho tài khoản quản trị.';
+        throw new ApiProblem(422, 'VALIDATION', message, { fields: { email: message } });
+      }
       if (user.role === 'admin' && user.isActive && (role === 'staff' || active === 0)) {
         throw new ApiProblem(409, 'LAST_ADMIN', 'Cần giữ ít nhất một Quản trị đang hoạt động.');
       }

@@ -18,15 +18,17 @@ export interface AdminDatabase {
 export interface User {
   id: string;
   fullName: string;
-  email: string;
+  email: string | null;
+  phoneRaw?: string | null;
   role: 'admin' | 'staff';
   isActive: boolean;
 }
 
 type UserRow = Omit<User, 'isActive'> & { isActive: number };
-type SettingsUserRow = UserRow & { commissionRateBp: number; commissionEffectiveFrom: string | null };
+type SettingsUserRow = UserRow & { phoneRaw: string | null; commissionRateBp: number; commissionEffectiveFrom: string | null };
 const settingsUserSelect = `
-  SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.role, u.is_active AS isActive,
+  SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.phone_raw AS phoneRaw,
+    u.role, u.is_active AS isActive,
     coalesce(h.rate_bp, 0) AS commissionRateBp, h.effective_from AS commissionEffectiveFrom
   FROM users u LEFT JOIN commission_history h ON h.id = (
     SELECT id FROM commission_history WHERE user_id = u.id AND effective_from <= ?

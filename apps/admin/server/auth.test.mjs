@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
 import test from 'node:test';
 import { clock, origin, setup } from './admin-test-harness.mjs';
-import { sessionCookie } from './auth.ts';
+import { changePassword, sessionCookie } from './auth.ts';
+import { handleAdminRequest } from './api.ts';
 import { hashPassword } from './password.ts';
 
 const password = randomBytes(32).toString('base64url');
@@ -75,7 +76,7 @@ test('form login sets a fresh host-only cookie, stores only its digest, and logo
   assert.equal(before.status, 303);
   assert.equal(before.headers.get('Location'), '/');
   assert.match(before.headers.get('Set-Cookie'),
-    /^__Host-neko_admin=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800$/);
+    /^__Host-neko_admin=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800$/);
   const old = getCookie(before);
   const token = old.slice(sessionCookie.length + 1);
   const stored = sqlite.prepare("SELECT token_digest FROM admin_sessions WHERE user_id = 'u0'").get();
@@ -97,7 +98,8 @@ test('form login sets a fresh host-only cookie, stores only its digest, and logo
   const logout = { method: 'POST', headers: { Origin: origin, Cookie: cookie } };
   const response = await request('/api/auth/logout', logout);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('Set-Cookie'), /Max-Age=0$/);
+  assert.match(response.headers.get('Set-Cookie'),
+    /^__Host-neko_admin=; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=0$/);
   assert.equal((await request('/api/auth/logout', logout)).status, 200);
   assert.equal((await request('/api/me', { headers: { Cookie: cookie } })).status, 401);
 });
@@ -212,7 +214,8 @@ test('signed-in Admin can change their password and every old session is revoked
   const [a, b] = await Promise.all([rotate(first), rotate(second)]);
   assert.deepEqual([a.status, b.status].sort(), [200, 401]);
   const success = a.ok ? a : b;
-  assert.match(success.headers.get('Set-Cookie'), /Max-Age=0$/);
+  assert.match(success.headers.get('Set-Cookie'),
+    /^__Host-neko_admin=; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=0$/);
   assert.deepEqual(await success.json(), { data: { authenticated: false } });
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM admin_sessions WHERE user_id = 'u0'").get().n, 0);
   for (const cookie of [first, second]) {
@@ -290,4 +293,269 @@ test('Preview minPasswordLength=9 rejects 8 chars and accepts 9 chars on login a
   assert.equal((await app.request('/api/me', { headers: { Cookie: secondCookie } })).status, 401);
   assert.equal((await signIn(app.request, { password: valid9 })).status, 401);
   assert.equal((await signIn(app.request, { password: next9 })).status, 200);
+});
+
+test('active sessions for all admin accounts reissue persistent SameSite=Lax cookies bounded by server expiry without mutating D1', async (t) => {
+  let now = clock();
+  const { request, sqlite } = configure(t, { now: () => now });
+  const secondPassword = randomBytes(32).toString('base64url');
+  const secondHash = await hashPassword(secondPassword);
+  sqlite.prepare("UPDATE admin_credentials SET password_hash = ? WHERE user_id = 'u4'").run(secondHash);
+
+  const firstLogin = await signIn(request);
+  assert.equal(firstLogin.status, 200);
+  const u0Cookie = getCookie(firstLogin);
+  const u0RowBefore = sqlite.prepare("SELECT token_digest, user_id, expires_at FROM admin_sessions WHERE user_id = 'u0' AND expires_at = ?")
+    .get(Math.floor(now.getTime() / 1000) + 28_800);
+  assert.ok(u0RowBefore);
+
+  // Advance clock 2 hours before second admin signs in.
+  now = new Date(now.getTime() + 2 * 3600 * 1000);
+  const secondLogin = await signIn(request, { username: 'fixture-u4', password: secondPassword });
+  assert.equal(secondLogin.status, 200);
+  const u4Cookie = getCookie(secondLogin);
+  const u4RowBefore = sqlite.prepare("SELECT token_digest, user_id, expires_at FROM admin_sessions WHERE user_id = 'u4' AND expires_at = ?")
+    .get(Math.floor(now.getTime() / 1000) + 28_800);
+  assert.ok(u4RowBefore);
+
+  // Top-level reopen (including from an external link) refreshes u0 cookie with remaining 6h (21600s).
+  const expectedU0Header = `${u0Cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=21600`;
+  for (const path of ['/', '/index.html']) {
+    const reopen = await request(path, { headers: { Cookie: u0Cookie, 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(reopen.status, 200, path);
+    assert.equal(reopen.headers.get('Set-Cookie'), expectedU0Header, path);
+    assert.equal(reopen.headers.get('Cache-Control'), 'private, no-store', path);
+  }
+  const meU0 = await request('/api/me', { headers: { Cookie: u0Cookie } });
+  assert.equal(meU0.status, 200);
+  assert.equal(meU0.headers.get('Set-Cookie'), expectedU0Header);
+  assert.deepEqual(await meU0.json(), { data: {
+    id: 'u0', fullName: 'Admin Mẫu', email: 'admin@example.invalid', role: 'admin', isActive: true,
+  } });
+
+  // Static assets and other authenticated API reads do not emit Set-Cookie; CSV exports still block cross-site GET.
+  const asset = await request('/assets/index.js', { headers: { Cookie: u0Cookie } });
+  assert.equal(asset.status, 200);
+  assert.equal(asset.headers.has('Set-Cookie'), false);
+  for (const apiPath of ['/api/appointments', '/api/bills', '/api/today']) {
+    const apiRes = await request(apiPath, { headers: { Cookie: u0Cookie } });
+    assert.equal(apiRes.status, 200, apiPath);
+    assert.equal(apiRes.headers.has('Set-Cookie'), false, apiPath);
+    assert.equal(apiRes.headers.get('Cache-Control'), 'private, no-store', apiPath);
+  }
+  const headRoot = await request('/', { method: 'HEAD', headers: { Cookie: u0Cookie } });
+  assert.equal(headRoot.status, 200);
+  assert.equal(headRoot.headers.get('Set-Cookie'), expectedU0Header);
+  assert.equal(headRoot.headers.get('Cache-Control'), 'private, no-store');
+  const headMe = await request('/api/me', { method: 'HEAD', headers: { Cookie: u0Cookie } });
+  assert.equal(headMe.status, 405);
+  assert.equal(headMe.headers.has('Set-Cookie'), false);
+  assert.equal(headMe.headers.get('Cache-Control'), 'private, no-store');
+  const crossSiteCsv = await request('/api/bills.csv', {
+    headers: { Cookie: u0Cookie, 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSiteCsv.status, 403);
+  assert.equal(crossSiteCsv.headers.has('Set-Cookie'), false);
+
+  // u4 keeps its own remaining 8h (28800s) and D1 session rows are untouched.
+  const meU4 = await request('/api/me', { headers: { Cookie: u4Cookie } });
+  assert.equal(meU4.status, 200);
+  assert.equal(meU4.headers.get('Set-Cookie'), `${u4Cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800`);
+  assert.deepEqual(
+    sqlite.prepare('SELECT token_digest, user_id, expires_at FROM admin_sessions WHERE token_digest = ?').get(u0RowBefore.token_digest),
+    u0RowBefore,
+  );
+  assert.deepEqual(
+    sqlite.prepare('SELECT token_digest, user_id, expires_at FROM admin_sessions WHERE token_digest = ?').get(u4RowBefore.token_digest),
+    u4RowBefore,
+  );
+
+  // Cookie Max-Age is defensively capped at configured lifetime even if a row has a longer expires_at.
+  const farToken = randomBytes(32).toString('hex');
+  const farDigest = createHash('sha256').update(farToken).digest('hex');
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(farDigest, 'u0', Math.floor(now.getTime() / 1000) + 100_000);
+  const farRes = await request('/api/me', { headers: { Cookie: `${sessionCookie}=${farToken}` } });
+  assert.equal(farRes.status, 200);
+  assert.equal(farRes.headers.get('Set-Cookie'),
+    `${sessionCookie}=${farToken}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800`);
+
+  // Logging out u0 only revokes u0's current session; u4 stays valid.
+  const logoutU0 = await request('/api/auth/logout', {
+    method: 'POST',
+    headers: { Origin: origin, Cookie: u0Cookie },
+  });
+  assert.equal(logoutU0.status, 200);
+  for (const path of ['/', '/index.html', '/api/me']) {
+    const revokedU0 = await request(path, { headers: { Cookie: u0Cookie } });
+    assert.equal(revokedU0.status, path === '/api/me' ? 401 : 303, path);
+    assert.equal(revokedU0.headers.has('Set-Cookie'), false, path);
+    assert.equal(revokedU0.headers.get('Cache-Control'), 'private, no-store', path);
+  }
+  assert.equal((await request('/api/me', { headers: { Cookie: u4Cookie } })).status, 200);
+
+  // Revoking via password change, role demotion, or deactivation never reissues a cookie.
+  const rotatedToken = randomBytes(32).toString('hex');
+  const rotatedDigest = createHash('sha256').update(rotatedToken).digest('hex');
+  const rotatedCookie = `${sessionCookie}=${rotatedToken}`;
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(rotatedDigest, 'u0', Math.floor(now.getTime() / 1000) + 3600);
+  sqlite.prepare("UPDATE admin_credentials SET password_hash = ? WHERE user_id = 'u0'").run(secondHash);
+  for (const path of ['/', '/index.html', '/api/me']) {
+    const afterRotate = await request(path, { headers: { Cookie: rotatedCookie } });
+    assert.equal(afterRotate.status, path === '/api/me' ? 401 : 303, path);
+    assert.equal(afterRotate.headers.has('Set-Cookie'), false, path);
+  }
+
+  // Deactivating u0 or demoting an admin revokes its sessions and prevents reissuing cookies on reopen.
+  const deactivatedToken = randomBytes(32).toString('hex');
+  const deactivatedDigest = createHash('sha256').update(deactivatedToken).digest('hex');
+  const deactivatedCookie = `${sessionCookie}=${deactivatedToken}`;
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(deactivatedDigest, 'u0', Math.floor(now.getTime() / 1000) + 3600);
+  sqlite.prepare("UPDATE users SET is_active = 0 WHERE id = 'u0'").run();
+  for (const path of ['/', '/index.html', '/api/me']) {
+    const afterDeactivate = await request(path, { headers: { Cookie: deactivatedCookie } });
+    assert.equal(afterDeactivate.status, path === '/api/me' ? 401 : 303, path);
+    assert.equal(afterDeactivate.headers.has('Set-Cookie'), false, path);
+  }
+  sqlite.prepare("UPDATE users SET is_active = 1 WHERE id = 'u0'").run();
+  const demotedToken = randomBytes(32).toString('hex');
+  const demotedDigest = createHash('sha256').update(demotedToken).digest('hex');
+  const demotedCookie = `${sessionCookie}=${demotedToken}`;
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(demotedDigest, 'u0', Math.floor(now.getTime() / 1000) + 3600);
+  sqlite.prepare("UPDATE users SET role = 'staff' WHERE id = 'u0'").run();
+  for (const path of ['/', '/index.html', '/api/me']) {
+    const afterDemote = await request(path, { headers: { Cookie: demotedCookie } });
+    assert.equal(afterDemote.status, path === '/api/me' ? 401 : 303, path);
+    assert.equal(afterDemote.headers.has('Set-Cookie'), false, path);
+  }
+
+  // After u4 expires, no refresh cookie is emitted on document shell or /api/me.
+  now = new Date(now.getTime() + 28_800_000);
+  for (const path of ['/', '/index.html', '/api/me']) {
+    const expiredU4 = await request(path, { headers: { Cookie: u4Cookie } });
+    assert.equal(expiredU4.status, path === '/api/me' ? 401 : 303, path);
+    assert.equal(expiredU4.headers.has('Set-Cookie'), false, path);
+    assert.equal(expiredU4.headers.get('Cache-Control'), 'private, no-store', path);
+  }
+});
+
+test('cookie refresh runs for 200/304 HTML shells and skips 3xx redirects and error HTML', async (t) => {
+  const now = clock();
+  const { sqlite } = configure(t, { now: () => now });
+  const token = randomBytes(32).toString('hex');
+  const tokenDigest = createHash('sha256').update(token).digest('hex');
+  const expiresAt = Math.floor(now.getTime() / 1000) + 1800;
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(tokenDigest, 'u0', expiresAt);
+  const cookie = `${sessionCookie}=${token}`;
+  const db = {
+    prepare(sql, values = []) {
+      return {
+        bind: (...bound) => db.prepare(sql, bound),
+        first: async () => sqlite.prepare(sql).all(...values)[0] ?? null,
+        all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+      };
+    },
+    async batch() {
+      throw new Error('unexpected batch');
+    },
+  };
+  const send = (path, response) => handleAdminRequest(
+    new Request(origin + path, { headers: { Cookie: cookie } }),
+    db,
+    () => Promise.resolve(response),
+    { now: () => now },
+  );
+  const expected = `${cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=1800`;
+
+  const spaHtml = await send('/bills', new Response('<!doctype html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  }));
+  assert.equal(spaHtml.status, 200);
+  assert.equal(spaHtml.headers.get('Set-Cookie'), expected);
+  assert.equal(spaHtml.headers.get('Cache-Control'), 'private, no-store');
+
+  const notModified = await send('/', new Response(null, { status: 304 }));
+  assert.equal(notModified.status, 304);
+  assert.equal(notModified.headers.get('Set-Cookie'), expected);
+  assert.equal(notModified.headers.get('Cache-Control'), 'private, no-store');
+
+  const redirect = await send('/index.html', new Response(null, {
+    status: 308,
+    headers: { Location: '/' },
+  }));
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.has('Set-Cookie'), false);
+
+  const errorHtml = await send('/missing', new Response('<h1>Not found</h1>', {
+    status: 404,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  }));
+  assert.equal(errorHtml.status, 404);
+  assert.equal(errorHtml.headers.has('Set-Cookie'), false);
+});
+
+test('auth queries reject service accounts directly even if DB triggers were bypassed', async (t) => {
+  const now = clock();
+  const { request, sqlite } = configure(t, { now: () => now });
+  const servicePassword = randomBytes(32).toString('base64url');
+  const serviceHash = await hashPassword(servicePassword);
+  const serviceToken = randomBytes(32).toString('hex');
+  const serviceDigest = createHash('sha256').update(serviceToken).digest('hex');
+  const serviceCookie = `${sessionCookie}=${serviceToken}`;
+
+  sqlite.exec('DROP TRIGGER IF EXISTS mcp_service_no_credentials_insert');
+  sqlite.exec("INSERT INTO users (id, full_name, email_normalized, role, is_active, is_service_account) VALUES ('svc-auth', 'Service Auth', 'svc-auth@example.invalid', 'admin', 1, 1)");
+  sqlite.prepare("INSERT INTO admin_credentials (user_id, username, password_hash) VALUES ('svc-auth', 'svc-auth', ?)")
+    .run(serviceHash);
+  sqlite.prepare('INSERT INTO admin_sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(serviceDigest, 'svc-auth', Math.floor(now.getTime() / 1000) + 3600);
+
+  const meRes = await request('/api/me', { headers: { Cookie: serviceCookie } });
+  assert.equal(meRes.status, 401);
+  assert.equal(meRes.headers.has('Set-Cookie'), false);
+
+  const rootRes = await request('/', { headers: { Cookie: serviceCookie } });
+  assert.equal(rootRes.status, 303);
+  assert.equal(rootRes.headers.get('Location'), '/login');
+  assert.equal(rootRes.headers.has('Set-Cookie'), false);
+
+  const loginRes = await signIn(request, { username: 'svc-auth', password: servicePassword });
+  assert.equal(loginRes.status, 401);
+  assert.equal(loginRes.headers.has('Set-Cookie'), false);
+
+  const changeRes = await request('/api/auth/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: serviceCookie },
+    body: JSON.stringify({ currentPassword: servicePassword, newPassword: randomBytes(32).toString('base64url') }),
+  });
+  assert.equal(changeRes.status, 401);
+  assert.equal(changeRes.headers.has('Set-Cookie'), false);
+
+  const directDb = {
+    prepare(sql, values = []) {
+      return {
+        bind: (...bound) => directDb.prepare(sql, bound),
+        first: async () => sqlite.prepare(sql).all(...values)[0] ?? null,
+        all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+      };
+    },
+  };
+  await assert.rejects(
+    changePassword(
+      new Request(origin + '/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: serviceCookie },
+        body: JSON.stringify({ currentPassword: servicePassword, newPassword: randomBytes(32).toString('base64url') }),
+      }),
+      directDb,
+      'svc-auth',
+      Math.floor(now.getTime() / 1000),
+    ),
+    (err) => err?.status === 401 && err?.code === 'UNAUTHENTICATED',
+  );
 });

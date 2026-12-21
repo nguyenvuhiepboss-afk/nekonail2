@@ -59,7 +59,8 @@ export interface Bill extends Omit<BillDraft, 'uploadKeys'> {
 export interface User {
   id: string;
   fullName: string;
-  email: string;
+  email: string | null;
+  phoneRaw?: string | null;
   role: Role;
   isActive: boolean;
 }

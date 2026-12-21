@@ -306,9 +306,26 @@ export type PayrollRow = {
 
 export type PeriodRange = readonly [from: string, to: string];
 export type StoreDetails = typeof store;
-export type AccountDraft = Pick<User, 'fullName' | 'email' | 'role'>;
+export type AccountDraft = {
+  fullName: string;
+  role: Role;
+  phoneRaw?: string;
+  email?: string;
+};
 export type AccountChange = Partial<{ role: Role; isActive: boolean }>;
 export type CommissionDraft = Pick<Commission, 'rateBp' | 'effectiveFrom'>;
+
+export function normalizeAccountDraft(input: AccountDraft): AccountDraft {
+  const fullName = input.fullName.trim();
+  const phoneRaw = input.phoneRaw?.trim() ?? '';
+  const email = input.email?.trim() ?? '';
+  return {
+    fullName,
+    role: input.role,
+    ...(phoneRaw && { phoneRaw }),
+    ...(email && { email }),
+  };
+}
 
 const userPath = (id: string) => `users/${encodeURIComponent(id)}`;
 const periodParams = ([from, to]: PeriodRange) =>
@@ -376,8 +393,10 @@ export const getUsers = (signal: AbortSignal) =>
     signal,
   );
 
-export const saveAccount = (body: AccountDraft, key: string, signal: AbortSignal) =>
-  read<User>('users', signal, { method: 'POST', key, body });
+export const saveAccount = (body: AccountDraft, key: string, signal: AbortSignal) => {
+  const payload = normalizeAccountDraft(body);
+  return read<User>('users', signal, { method: 'POST', key, body: payload });
+};
 
 export const updateAccount = (
   id: string, body: AccountChange, key: string, signal: AbortSignal,

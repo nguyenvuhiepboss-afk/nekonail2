@@ -33,7 +33,7 @@ paths:
           description: Đã xác thực và cấp phiên mới
           headers:
             Set-Cookie:
-              description: Cookie __Host-neko_admin có Secure, HttpOnly, SameSite=Strict, Path=/ và Max-Age=28800
+              description: Cookie __Host-neko_admin có Secure, HttpOnly, SameSite=Lax, Path=/ và Max-Age=28800 (khi mở/tải lại trang hoặc GET /api/me với phiên hợp lệ, máy chủ gửi lại cookie với Max-Age giới hạn theo thời gian còn lại trên D1 mà không sửa bản ghi phiên)
               schema: { type: string }
           content:
             application/json:

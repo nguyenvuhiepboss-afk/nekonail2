@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   addDays,
   commissionAt,
   displayDate,
+  normalizePhone,
   roles,
   store,
   type Role,
@@ -16,6 +17,7 @@ import {
   changeAdminPassword,
   getStore,
   getUsers,
+  normalizeAccountDraft,
   type AccountChange,
   type AccountDraft,
   type StoreDetails,
@@ -258,11 +260,12 @@ function AccountList({
   return (
     <div className="card pad">
       {users.map((user) => {
+        const contact = [user.email, user.phoneRaw].filter(Boolean).join(' · ');
         const summary = (
           <span className="setting-row">
             <span>
               <strong>{user.fullName}</strong>
-              <small>{user.email} · {user.isActive ? 'Hoạt động' : 'Đã khóa'}</small>
+              <small>{contact ? `${contact} · ` : ''}{user.isActive ? 'Hoạt động' : 'Đã khóa'}</small>
             </span>
             <span className="pill">{roles[user.role]}</span>
           </span>
@@ -390,45 +393,93 @@ export function CreateAccount({
   demo, save,
 }: {
   demo: boolean;
-  save: (body: AccountDraft) => Promise<boolean>;
+  save: (body: AccountDraft) => Promise<string | undefined>;
 }) {
   const [role, setRole] = useState<Role>('staff');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   const action = useFormAction();
+  const isAdmin = role === 'admin';
   return (
     <form
+      noValidate
+      aria-busy={action.busy}
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
-        const name = String(fields.get('name')).trim();
-        const email = String(fields.get('email')).trim();
-        if (!name) {
+        const draft = normalizeAccountDraft({
+          fullName: String(fields.get('name') ?? ''),
+          phoneRaw: String(fields.get('phone') ?? ''),
+          email: String(fields.get('email') ?? ''),
+          role,
+        });
+        if (!draft.fullName) {
           action.setError('Nhập tên người dùng.');
+          nameRef.current?.focus();
           return;
         }
+        if (isAdmin && !/^[^@\s]+@[^@\s]+$/.test(draft.email ?? '')) {
+          action.setError('Nhập email hợp lệ cho tài khoản quản trị.');
+          emailRef.current?.focus();
+          return;
+        }
+        if (!isAdmin) {
+          if (!draft.phoneRaw) {
+            action.setError('Nhập số điện thoại nhân viên.');
+            phoneRef.current?.focus();
+            return;
+          }
+          if (!/^0[0-9]{9,10}$/.test(normalizePhone(draft.phoneRaw))) {
+            action.setError('Nhập số điện thoại 10–11 chữ số hoặc bắt đầu bằng +84.');
+            phoneRef.current?.focus();
+            return;
+          }
+        }
         void action.run(async () => {
-          if (!(await save({ fullName: name, email, role })))
-            action.setError('Email này đã có tài khoản mẫu.');
+          const failure = await save(draft);
+          if (failure) action.setError(failure);
         });
       }}
       onChange={() => action.setError('')}
     >
       <Field label="Tên người dùng">
         <input
+          ref={nameRef}
           name="name"
-          placeholder="Nhập tên nhân viên"
+          placeholder={isAdmin ? 'Nhập tên quản trị viên' : 'Nhập tên nhân viên'}
           maxLength={100}
           disabled={action.busy}
           required
         />
       </Field>
+      <Field label="Số điện thoại">
+        <input
+          ref={phoneRef}
+          name="phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          maxLength={32}
+          disabled={action.busy}
+          placeholder={isAdmin ? 'Không bắt buộc' : '0901 234 567'}
+          required={!isAdmin}
+          aria-required={!isAdmin}
+          aria-describedby="create-account-hint"
+        />
+      </Field>
       <Field label="Email đăng nhập">
         <input
+          ref={emailRef}
           name="email"
           type="email"
           autoComplete="email"
+          maxLength={254}
           disabled={action.busy}
-          placeholder="ten@example.test"
-          required
+          placeholder={isAdmin ? 'ten@example.test' : 'Không bắt buộc'}
+          required={isAdmin}
+          aria-required={isAdmin}
+          aria-describedby="create-account-hint"
         />
       </Field>
       <Field label="Vai trò">
@@ -436,7 +487,12 @@ export function CreateAccount({
           name="role"
           value={role}
           disabled={action.busy}
-          onChange={(event) => setRole(event.target.value as Role)}
+          onChange={(event) => {
+            action.setError('');
+            emailRef.current?.setCustomValidity('');
+            phoneRef.current?.setCustomValidity('');
+            setRole(event.target.value as Role);
+          }}
         >
           <option value="staff">Nhân viên</option>
           <option value="admin">Quản trị</option>
@@ -451,9 +507,11 @@ export function CreateAccount({
           {action.error}
         </p>
       )}
-      <p className="note">{demo
+      <p className="note" id="create-account-hint">{demo
         ? 'Tài khoản chỉ tồn tại trong phiên xem này.'
-        : 'Email cần được cấp quyền truy cập ở Cloudflare Access trước khi đăng nhập.'}</p>
+        : isAdmin
+          ? 'Tài khoản quản trị bắt buộc có email hợp lệ.'
+          : 'Nhân viên chỉ cần tên và số điện thoại. Để trống email nếu không dùng.'}</p>
       <button className="primary full" type="submit" disabled={action.busy}>
         {action.busy ? 'Đang lưu…' : demo ? 'Tạo tài khoản mẫu' : 'Tạo tài khoản'}
       </button>
