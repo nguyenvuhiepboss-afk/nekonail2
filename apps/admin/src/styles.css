@@ -1418,7 +1418,8 @@ small {
 .bill-filter-card .filters {
   margin: 7px 0 12px;
 }
-.bill-filter-card .bill-staff-filter {
+.bill-period-card > .field,
+.bill-staff-filter > .field {
   margin: 0;
 }
 .bill-period-modes {
@@ -1443,24 +1444,10 @@ small {
   background: var(--white);
   color: var(--accent);
 }
-#bill-period-label {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 800;
-}
 #bill-period-caption {
   display: block;
   margin-top: 7px;
   color: var(--muted);
-}
-.bill-staff-filter {
-  display: grid;
-  gap: 7px;
-  margin: 2px 0 15px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 800;
 }
 .bill-staff-name {
   color: var(--accent) !important;

@@ -70,6 +70,38 @@ test('login branding loads before sign-in while other assets remain protected', 
   }
 });
 
+test('HTML login links format errors to the affected fields and keeps credential mismatches shared', async (t) => {
+  const { request } = configure(t);
+  for (const [input, fields] of [
+    [{ username: 'a!' }, ['username']],
+    [{ password: 'short' }, ['password']],
+    [{ username: 'a!', password: 'short' }, ['username', 'password']],
+  ]) {
+    const response = await signIn(request, input, {}, '/login');
+    assert.equal(response.status, 422);
+    const html = await response.text();
+    for (const field of ['username', 'password']) {
+      const control = html.match(new RegExp(`<input[^>]+id="${field}"[^>]*>`))?.[0];
+      assert.ok(control);
+      if (fields.includes(field)) {
+        assert.match(control, /aria-invalid="true"/);
+        assert.match(control, new RegExp(`aria-describedby="${field}-error"`));
+        const afterControl = html.slice(html.indexOf(control) + control.length).trimStart();
+        assert.match(afterControl, new RegExp(`^<p[^>]+id="${field}-error"[^>]+role="alert"`));
+      } else {
+        assert.doesNotMatch(control, /aria-invalid|aria-describedby/);
+      }
+    }
+  }
+
+  const denied = await signIn(request, { username: 'unknown-user' }, {}, '/login');
+  assert.equal(denied.status, 401);
+  const html = await denied.text();
+  assert.match(html, /id="login-error"[^>]+role="alert">Tên đăng nhập hoặc mật khẩu không đúng/);
+  assert.equal((html.match(/aria-describedby="login-error"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /aria-invalid/);
+});
+
 test('form login sets a fresh host-only cookie, stores only its digest, and logout revokes it', async (t) => {
   const { request, sqlite } = configure(t);
   const before = await signIn(request, {}, {}, '/login');
