@@ -453,7 +453,7 @@ export async function lookupVerifiedCustomerAppointments(
            a.appointment_time AS appointmentTime,
            a.status AS status
     FROM appointments a
-    WHERE a.customer_id = ? AND a.status = 'active' AND a.appointment_date >= ?
+    WHERE a.customer_id = ? AND a.profile_matches_booking = 1 AND a.status = 'active' AND a.appointment_date >= ?
     ORDER BY a.appointment_date ASC, a.appointment_time ASC, a.id ASC
     LIMIT ?
   `).bind(link.customerId, todayVn, SELF_LOOKUP_MAX_ITEMS).all<CustomerSelfAppointment>();

@@ -141,9 +141,8 @@ export default function App({
         .map((row) => row.appointmentDate),
     ]),
   ].sort();
-  const latestDay = days.at(-1) ?? today;
   const [calendarJump, setCalendarJump] = useState({
-    day: latestDay,
+    day: today,
     focus: false,
     key: 0,
   });
@@ -199,18 +198,19 @@ export default function App({
             && [reportsPath, customerReportPath].includes(pathname))) {
         window.history.replaceState(window.history.state, '', '/');
       }
-      if (page !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
-      if (page !== 'calendar' || !calendarJump.focus)
+      if (page !== 'calendar') {
+        window.scrollTo({ top: 0, behavior: 'instant' });
         document
           .getElementById(`title-${page}`)
           ?.focus({ preventScroll: true });
+      }
       previousPage.current = page;
     }
     if (!overlay && fallbackFocus.current) {
       document.getElementById(`title-${page}`)?.focus({ preventScroll: true });
       fallbackFocus.current = false;
     }
-  }, [page, calendarJump.focus, overlay]);
+  }, [page, overlay]);
 
   function notify(message: string) {
     setToast(message);
@@ -218,7 +218,7 @@ export default function App({
     toastTimer.current = window.setTimeout(() => setToast(''), 3500);
   }
 
-  function goCalendar({ day = latestDay, focus = false, choose = false } = {}) {
+  function goCalendar({ day = today, focus = false, choose = false } = {}) {
     setCalendarJump((current) => ({ day, focus, key: current.key + 1 }));
     setChoosingBill(choose);
     setPage('calendar');
@@ -264,26 +264,9 @@ export default function App({
     return true;
   }
 
-  async function addAppointment(draft: AppointmentDraft, customerId?: string) {
-    if (!live) return demo?.addAppointment(draft, customerId);
-    try {
-      await live.actions.addAppointment({ ...draft, customerId });
-    } catch (error) {
-      if (!(
-        error instanceof ApiError &&
-        error.code === 'CUSTOMER_CONFIRM' &&
-        error.customerId
-      )) {
-        throw error;
-      }
-      return (
-        data.customers.find((customer) => customer.id === error.customerId) ?? {
-          id: error.customerId,
-          fullName: '',
-          phoneRaw: draft.phoneRaw,
-        }
-      );
-    }
+  async function addAppointment(draft: AppointmentDraft) {
+    if (live) await live.actions.addAppointment(draft);
+    else demo?.addAppointment(draft);
   }
 
   function afterApproval(
@@ -393,12 +376,10 @@ export default function App({
                 await live.actions.addAccount(body);
                 setAccountRevision((revision) => revision + 1);
               } else {
-                const failure = demo?.addUser(body);
-                if (failure) return failure;
+                demo?.addUser(body);
               }
               close();
               notify(demo ? 'Đã tạo tài khoản trong bản mẫu.' : 'Đã cấp quyền nội bộ cho tài khoản.');
-              return undefined;
             }}
           />
         </Dialog>
@@ -471,7 +452,7 @@ export default function App({
     const name = appointment.customer.fullName;
     if (overlay.type === 'edit')
       return (
-        <Dialog title={`Đổi lịch · ${name}`} onClose={close} edit>
+        <Dialog title="Đổi lịch" onClose={close} edit>
           <EditAppointment
             appointment={appointment}
             demo={!!demo}
@@ -527,7 +508,7 @@ export default function App({
         </Dialog>
       );
     return (
-      <Dialog title={`Ghi bill · ${name}`} onClose={close}>
+      <Dialog title="Ghi bill" onClose={close}>
         <CreateBill
           appointment={appointment}
           today={today}

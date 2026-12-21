@@ -72,7 +72,7 @@ export function useAdminActions({
     changeCommission(id: string, body: CommissionDraft) {
       return write(`set-commission:${id}`, body, (key) => saveCommission(id, body, key, signal));
     },
-    addAppointment(draft: AppointmentDraft & { customerId?: string }) {
+    addAppointment(draft: AppointmentDraft) {
       return write('create-appointment', draft, (key) =>
         saveAppointment(draft, key, signal),
       );

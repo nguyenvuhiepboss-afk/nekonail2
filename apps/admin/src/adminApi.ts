@@ -177,8 +177,10 @@ export async function getWorkspace(
   ]);
   appointments.reverse();
   const customers = new Map<string, CustomerSummary>();
-  for (const { customer } of bills) customers.set(customer.id, customer);
-  for (const { customer } of appointments) customers.set(customer.id, customer);
+  for (const { customer } of [...bills, ...appointments]) {
+    const { id, fullName, phoneRaw } = customer;
+    if (id !== null) customers.set(id, { id, fullName, phoneRaw });
+  }
 
   return { appointments, bills, today, customers: [...customers.values()] };
 }
@@ -229,7 +231,7 @@ export type AppointmentChange = Partial<
 >;
 
 export const saveAppointment = (
-  body: AppointmentDraft & { customerId?: string },
+  body: AppointmentDraft,
   key: string,
   signal: AbortSignal,
 ) =>

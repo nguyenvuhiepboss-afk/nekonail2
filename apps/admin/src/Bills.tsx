@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { preparePhoto, validatePhoto } from './billPhoto';
+import { PhotoError, preparePhoto, validatePhoto } from './billPhoto';
 import { getBillsPage, type StaffMember } from './adminApi';
 import { Icon } from './Icons';
 import {
@@ -333,35 +333,40 @@ export function CreateBill({
   const [amount, setAmount] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const uploadKeys = useRef<string[]>([]);
-  const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const action = useFormAction();
+  const action = useFormAction(['amount', 'businessDate', 'paymentMethod', 'staffId', 'photos'], {
+    apiFields: { totalAmountVnd: 'amount' },
+  });
   return (
     <form
+      onInput={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         if (!amountOf(amount)) {
-          setError('Nhập tổng tiền bill lớn hơn 0.');
-          (
-            event.currentTarget.elements.namedItem('amount') as HTMLInputElement
-          ).focus();
+          action.rejectField(event.currentTarget, 'amount', 'Nhập tổng tiền bill lớn hơn 0.');
           return;
         }
-        void action.run(() =>
-          onSave(
-            {
-              appointmentId: appointment.id,
-              staffId: String(fields.get('staff')),
-              businessDate: String(fields.get('date')),
-              totalAmountVnd: amountOf(amount),
-              paymentMethod: fields.get('payment') as Payment,
-              uploadKeys: uploadKeys.current,
-            },
-            files,
-            setProgress,
-          ),
-        );
+        void action.run(async () => {
+          try {
+            await onSave(
+              {
+                appointmentId: appointment.id,
+                staffId: String(fields.get('staffId')),
+                businessDate: String(fields.get('businessDate')),
+                totalAmountVnd: amountOf(amount),
+                paymentMethod: fields.get('paymentMethod') as Payment,
+                uploadKeys: uploadKeys.current,
+              },
+              files,
+              setProgress,
+            );
+          } catch (error) {
+            if (!(error instanceof PhotoError)) throw error;
+            action.setFieldError('photos', error.message);
+          }
+        });
       }}
     >
       <fieldset
@@ -370,13 +375,13 @@ export function CreateBill({
         aria-busy={action.busy}
       >
         <div className="bill-amount-first">
-          <Field label="Tổng tiền bill (đ)">
+          <Field label="Tổng tiền bill (đ)" error={action.fieldErrors.amount}>
             <MoneyInput
               name="amount"
               digits={amount}
               onDigits={(value) => {
                 setAmount(value);
-                setError('');
+                if (action.fieldErrors.amount) action.setFieldError('amount', '');
               }}
               placeholder="Nhập tổng tiền"
               required
@@ -394,11 +399,11 @@ export function CreateBill({
           </small>
         </div>
         <div className="form-grid">
-          <Field label="Ngày tạo">
-            <input name="date" type="date" defaultValue={today} required />
+          <Field label="Ngày tạo" error={action.fieldErrors.businessDate}>
+            <input name="businessDate" type="date" defaultValue={today} required />
           </Field>
-          <Field label="Thanh toán">
-            <select name="payment" defaultValue="bank_transfer">
+          <Field label="Thanh toán" error={action.fieldErrors.paymentMethod}>
+            <select name="paymentMethod" defaultValue="bank_transfer">
               {Object.entries(payments).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -407,8 +412,8 @@ export function CreateBill({
             </select>
           </Field>
         </div>
-        <Field label="Nhân viên làm">
-          <select id="bill-staff" name="staff" required defaultValue="">
+        <Field label="Nhân viên làm" error={action.fieldErrors.staffId}>
+          <select id="bill-staff" name="staffId" required defaultValue="">
             <option value="">Chọn nhân viên</option>
             {staff.map((user) => (
               <option key={user.id} value={user.id}>
@@ -417,7 +422,13 @@ export function CreateBill({
             ))}
           </select>
         </Field>
-        <Field label="Ảnh trong bill">
+        <Field
+          label="Ảnh trong bill"
+          error={action.fieldErrors.photos}
+          hint={demo
+            ? 'Chọn ảnh để xem trước trong bản mẫu.'
+            : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'}
+        >
           <input
             name="photos"
             type="file"
@@ -440,23 +451,18 @@ export function CreateBill({
               uploadKeys.current = message
                 ? []
                 : selected.map(() => crypto.randomUUID());
-              setError(message);
+              action.setFieldError('photos', message);
             }}
           />
-          <small>
-            {demo
-              ? 'Chọn ảnh để xem trước trong bản mẫu.'
-              : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'}
-          </small>
         </Field>
         <div className="upload-preview">
           {files.map((file, index) => (
             <Preview key={index} file={file} position={index + 1} />
           ))}
         </div>
-        {(error || action.error) && (
+        {action.error && (
           <p className="form-error" role="alert">
-            {error || action.error}
+            {action.error}
           </p>
         )}
         {demo && (
@@ -703,6 +709,7 @@ function PhotoUpload({
   const [selection, setSelection] = useState<{ blob: Blob; name: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [fileError, setFileError] = useState('');
   const active = useRef(false);
 
   async function send() {
@@ -724,8 +731,7 @@ function PhotoUpload({
   return (
     <div className="empty-slot bill-photo-upload" aria-busy={busy}>
       <span>Ảnh {index} chưa tải xong</span>
-      <label>
-        Chọn lại đúng ảnh {index}
+      <Field label={`Chọn lại đúng ảnh ${index}`} error={fileError}>
         <input
           type="file"
           accept="image/jpeg,image/webp,image/png"
@@ -737,11 +743,12 @@ function PhotoUpload({
             active.current = true;
             setBusy(true);
             setError('');
+            setFileError('');
             setSelection(undefined);
             try {
               setSelection({ blob: await preparePhoto(file), name: file.name });
             } catch (error) {
-              setError(
+              setFileError(
                 error instanceof Error ? error.message : 'Không đọc được ảnh.',
               );
             } finally {
@@ -750,7 +757,7 @@ function PhotoUpload({
             }
           }}
         />
-      </label>
+      </Field>
       {selection && <small role="status">{selection.name}</small>}
       <button
         className="secondary"

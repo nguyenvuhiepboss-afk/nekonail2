@@ -577,7 +577,7 @@ function projectBill(bill: Bill, maskPhone: boolean): Bill {
   };
 }
 
-function maskAppointmentPhone<T extends { customer: { id: string; fullName: string; phoneRaw: string } }>(
+function maskAppointmentPhone<T extends { customer: { phoneRaw: string } }>(
   appointment: T,
 ): T {
   return {

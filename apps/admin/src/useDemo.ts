@@ -17,7 +17,7 @@ import {
   type Customer,
   type User,
 } from './model';
-import type { AccountDraft } from './adminApi';
+import { ApiError, type AccountDraft } from './adminApi';
 
 type AppointmentChange = Pick<
   Appointment,
@@ -26,6 +26,8 @@ type AppointmentChange = Pick<
 
 const demoImages: Record<string, string> = { i1: imageOne, i2: imageTwo };
 const imageUrl = (id: string): string | undefined => demoImages[id];
+const normalizeName = (name: string) =>
+  name.trim().normalize('NFKC').toLocaleLowerCase('vi');
 
 export function useDemo() {
   const [data, setData] = useState(() => demoData(new Date()));
@@ -46,9 +48,13 @@ export function useDemo() {
       const { id, fullName, phoneRaw } = customerById.get(
         appointment.customerId,
       )!;
+      const { bookingName = fullName, ...fields } = appointment;
+      const customerId =
+        normalizeName(bookingName) === normalizeName(fullName) ? id : null;
       return {
-        ...appointment,
-        customer: { id, fullName, phoneRaw },
+        ...fields,
+        customerId,
+        customer: { id: customerId, fullName: bookingName, phoneRaw },
         billId: bill?.id ?? null,
         staffId: bill?.staffId ?? null,
         staffName: bill ? (userById.get(bill.staffId)?.fullName ?? null) : null,
@@ -66,41 +72,36 @@ export function useDemo() {
     }))
     .sort(billOrder);
 
-  function addAppointment(draft: AppointmentDraft, customerId?: string) {
-    const phoneNormalized = normalizePhone(draft.phoneRaw);
-    const existing = data.customers.find(
-      (customer) => customer.phoneNormalized === phoneNormalized,
-    );
-    if (
-      existing &&
-      existing.id !== customerId &&
-      existing.fullName.toLocaleLowerCase('vi') !==
-        draft.fullName.toLocaleLowerCase('vi')
-    ) {
-      return existing;
-    }
-    const customer: Customer = existing ?? {
+  function addAppointment({ fullName, phoneRaw, ...fields }: AppointmentDraft) {
+    const phoneNormalized = normalizePhone(phoneRaw);
+    const newCustomer: Customer = {
       id: crypto.randomUUID(),
-      fullName: draft.fullName,
-      phoneRaw: draft.phoneRaw,
+      fullName,
+      phoneRaw,
       phoneNormalized,
     };
-    const appointment: Appointment = {
-      id: crypto.randomUUID(),
-      customerId: customer.id,
-      appointmentDate: draft.appointmentDate,
-      appointmentTime: draft.appointmentTime,
-      source: draft.source,
-      depositVnd: draft.depositVnd,
-      status: 'active',
-    };
-    setData((current) => ({
-      ...current,
-      customers: existing
-        ? current.customers
-        : [...current.customers, customer],
-      appointments: [...current.appointments, appointment],
-    }));
+    const id = crypto.randomUUID();
+    setData((current) => {
+      const existing = current.customers.find(
+        (customer) => customer.phoneNormalized === phoneNormalized,
+      );
+      return {
+        ...current,
+        customers: existing
+          ? current.customers
+          : [...current.customers, newCustomer],
+        appointments: [
+          ...current.appointments,
+          {
+            ...fields,
+            id,
+            customerId: (existing ?? newCustomer).id,
+            bookingName: fullName,
+            status: 'active',
+          },
+        ],
+      };
+    });
   }
 
   function changeAppointment(
@@ -188,14 +189,14 @@ export function useDemo() {
     }));
   }
 
-  function addUser(draft: AccountDraft): string | undefined {
+  function addUser(draft: AccountDraft) {
     const email = draft.email?.trim().toLowerCase() || null;
     const phoneRaw = draft.phoneRaw?.trim() || undefined;
     const phone = phoneRaw ? normalizePhone(phoneRaw) : '';
     if (email && data.users.some((user) => user.email === email))
-      return 'Email này đã có tài khoản mẫu.';
+      throw new ApiError(409, undefined, { code: 'EMAIL_EXISTS', message: 'Email này đã có tài khoản mẫu.' });
     if (phone && data.users.some((user) => user.phoneRaw && normalizePhone(user.phoneRaw) === phone))
-      return 'Số điện thoại này đã có tài khoản mẫu.';
+      throw new ApiError(409, undefined, { code: 'PHONE_EXISTS', message: 'Số điện thoại này đã có tài khoản mẫu.' });
     const user: User = {
       id: crypto.randomUUID(),
       fullName: draft.fullName.trim(),
@@ -205,7 +206,6 @@ export function useDemo() {
       isActive: true,
     };
     setData((current) => ({ ...current, users: [...current.users, user] }));
-    return undefined;
   }
 
   function changeCommission(

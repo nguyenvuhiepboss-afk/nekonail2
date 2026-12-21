@@ -261,7 +261,9 @@ components:
       properties:
         fullName: { type: string, minLength: 1, maxLength: 120 }
         phoneRaw: { type: string, minLength: 1, maxLength: 32 }
-        customerId: *id
+        customerId:
+          $ref: './api-foundation.openapi.yaml#/components/schemas/Id'
+          description: Trường tương thích với ứng dụng cũ. Nếu gửi, mã hồ sơ phải khớp số điện thoại.
         appointmentDate: &date { type: string, format: date }
         appointmentTime: &time { type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }
         source: &source { type: string, enum: [ads, organic, walk_in] }
