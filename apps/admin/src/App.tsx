@@ -372,11 +372,13 @@ export default function App({
               if (live) {
                 await live.actions.addAccount(body);
                 setAccountRevision((revision) => revision + 1);
+              } else {
+                const failure = demo?.addUser(body);
+                if (failure) return failure;
               }
-              else if (!demo?.addUser(body.fullName, body.email, body.role)) return false;
               close();
               notify(demo ? 'Đã tạo tài khoản trong bản mẫu.' : 'Đã cấp quyền nội bộ cho tài khoản.');
-              return true;
+              return undefined;
             }}
           />
         </Dialog>

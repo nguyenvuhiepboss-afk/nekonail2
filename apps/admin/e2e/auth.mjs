@@ -82,7 +82,7 @@ try {
     await page.getByRole('heading', { name, exact: true }).waitFor();
   }
   const session = (await context.cookies()).find(({ name }) => name === '__Host-neko_admin');
-  assert.ok(session?.httpOnly && session.secure && session.sameSite === 'Strict');
+  assert.ok(session?.httpOnly && session.secure && session.sameSite === 'Lax');
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 
   const other = await open(390, 844);

@@ -47,6 +47,7 @@ export async function handleAdminRequest(
   const loginApi = path === '/api/auth/login';
   const logoutApi = path === '/api/auth/logout';
   const isRead = request.method === 'GET' || request.method === 'HEAD';
+  let refreshCookie: string | null = null;
 
   async function respond() {
     if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
@@ -83,17 +84,19 @@ export async function handleAdminRequest(
       return Response.json({ data: { authenticated: false } }, { headers: { 'Set-Cookie': sessionCleared() } });
     }
 
-    const user = await readSession(request, db, now);
-    if (!user) {
+    const session = await readSession(request, db, now);
+    if (!session) {
       if (isRead && ['', '/index.html'].includes(path)) {
         return new Response(null, { status: 303, headers: { Location: '/login' } });
       }
       return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
+    const { user } = session;
     if (user.role !== 'admin' || !user.isActive) {
       return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     }
     if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
+    if (isRead) refreshCookie = session.refreshCookie;
 
     if (path === '/api/auth/password') {
       if (request.method !== 'POST') {
@@ -168,6 +171,18 @@ export async function handleAdminRequest(
     }
   }
   const secured = new Response(request.method === 'HEAD' ? null : response.body, response);
+  const isDocumentShell = isRead && !isApi && (
+    ['', '/index.html'].includes(path)
+    || (secured.headers.get('Content-Type')?.toLowerCase().includes('text/html') ?? false)
+  );
+  if (
+    refreshCookie
+    && ((secured.status >= 200 && secured.status < 300) || secured.status === 304)
+    && !secured.headers.has('Set-Cookie')
+    && (isDocumentShell || (isRead && path === '/api/me'))
+  ) {
+    secured.headers.set('Set-Cookie', refreshCookie);
+  }
   secured.headers.set('Cache-Control', 'private, no-store');
   secured.headers.set('X-Content-Type-Options', 'nosniff');
   secured.headers.set('X-Frame-Options', 'DENY');

@@ -4,6 +4,7 @@ import {
   approveBill,
   cancelAppointment,
   getBill,
+  normalizeAccountDraft,
   saveAppointment,
   saveAccount,
   saveBill,
@@ -62,7 +63,8 @@ export function useAdminActions({
 
   return {
     addAccount(body: AccountDraft) {
-      return write('create-account', body, (key) => saveAccount(body, key, signal));
+      const payload = normalizeAccountDraft(body);
+      return write('create-account', payload, (key) => saveAccount(payload, key, signal));
     },
     changeAccount(id: string, body: AccountChange) {
       return write(`edit-account:${id}`, body, (key) => updateAccount(id, body, key, signal));

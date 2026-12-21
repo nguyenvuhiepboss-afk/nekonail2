@@ -155,7 +155,8 @@ try {
       await page.getByRole('button', { name: 'Tạo tài khoản' }).tap();
       const invitation = page.getByRole('dialog', { name: 'Tạo tài khoản' });
       await invitation.getByLabel('Tên người dùng').fill('Nhân viên thử');
-      await invitation.getByLabel('Email đăng nhập').fill('worker-test@example.invalid');
+      await invitation.getByLabel('Số điện thoại').fill('0901 234 567');
+      assert.equal(await invitation.getByLabel('Email đăng nhập').inputValue(), '');
       await invitation.getByRole('button', { name: 'Tạo tài khoản', exact: true }).tap();
       await invitation.getByRole('alert').getByText(/Kiểm tra kết nối/).waitFor();
       await invitation.getByRole('button', { name: 'Tạo tài khoản', exact: true }).tap();
@@ -163,11 +164,17 @@ try {
       assert.equal(accountKeys.length, 2);
       assert.ok(accountKeys[0]);
       assert.equal(accountKeys[0], accountKeys[1]);
-      const account = page.locator('.account-row').filter({ hasText: 'worker-test@example.invalid' });
+      const account = page.locator('.account-row').filter({ hasText: 'Nhân viên thử' });
+      await account.locator('summary').getByText('0901 234 567 · Hoạt động').waitFor();
+      assert.equal((await account.locator('summary').textContent())?.includes('@'), false);
       await account.locator('summary').tap();
       await account.getByLabel('Trạng thái tài khoản').selectOption('locked');
       await account.getByRole('button', { name: 'Lưu quyền tài khoản' }).tap();
       await account.locator('summary').getByText(/Đã khóa/).waitFor();
+      await page.reload();
+      await nav('Cài đặt').tap();
+      await page.locator('.account-row').filter({ hasText: 'Nhân viên thử' })
+        .locator('summary').getByText('0901 234 567 · Đã khóa').waitFor();
       assert.ok(await checkWidth());
 
       await nav('Hôm nay').tap();
@@ -194,7 +201,17 @@ try {
       assert.ok(await checkWidth());
       assert.deepEqual(errors, []);
       assert.ok(paths.includes('/api/reports/payroll'));
-      assert.equal(sqlite.prepare("SELECT count(*) AS n FROM users WHERE email_normalized = 'worker-test@example.invalid'").get().n, 1);
+      const createdUser = sqlite.prepare(
+        "SELECT full_name, email_normalized, phone_raw, phone_normalized, role, is_active FROM users WHERE full_name = 'Nhân viên thử'",
+      ).get();
+      assert.deepEqual({ ...createdUser }, {
+        full_name: 'Nhân viên thử',
+        email_normalized: null,
+        phone_raw: '0901 234 567',
+        phone_normalized: '0901234567',
+        role: 'staff',
+        is_active: 0,
+      });
       console.log(`Phase 3 at ${width}px: customer history, revenue, payroll, commission and accounts`);
     } finally {
       await context.close();

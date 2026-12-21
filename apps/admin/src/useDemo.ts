@@ -15,8 +15,9 @@ import {
   type Bill,
   type BillImage,
   type Customer,
-  type Role,
+  type User,
 } from './model';
+import type { AccountDraft } from './adminApi';
 
 type AppointmentChange = Pick<
   Appointment,
@@ -187,18 +188,24 @@ export function useDemo() {
     }));
   }
 
-  function addUser(fullName: string, rawEmail: string, role: Role) {
-    const email = rawEmail.toLowerCase();
-    if (data.users.some((user) => user.email === email)) return false;
-    const user = {
+  function addUser(draft: AccountDraft): string | undefined {
+    const email = draft.email?.trim().toLowerCase() || null;
+    const phoneRaw = draft.phoneRaw?.trim() || undefined;
+    const phone = phoneRaw ? normalizePhone(phoneRaw) : '';
+    if (email && data.users.some((user) => user.email === email))
+      return 'Email này đã có tài khoản mẫu.';
+    if (phone && data.users.some((user) => user.phoneRaw && normalizePhone(user.phoneRaw) === phone))
+      return 'Số điện thoại này đã có tài khoản mẫu.';
+    const user: User = {
       id: crypto.randomUUID(),
-      fullName,
+      fullName: draft.fullName.trim(),
       email,
-      role,
+      ...(phoneRaw && { phoneRaw }),
+      role: draft.role,
       isActive: true,
     };
     setData((current) => ({ ...current, users: [...current.users, user] }));
-    return true;
+    return undefined;
   }
 
   function changeCommission(
