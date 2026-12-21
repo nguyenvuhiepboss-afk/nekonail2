@@ -92,7 +92,7 @@ const LEGAL_PAGES = [
   { route: '/terms-of-service/', title: 'Điều khoản dịch vụ', sections: 8 },
   { route: '/privacy-policy/', title: 'Chính sách bảo mật', sections: 9 },
 ];
-const ALL_ROUTES = [...BRAND_ROUTES, ...LEGAL_PAGES.map(({ route }) => route)];
+const ALL_ROUTES = [...BRAND_ROUTES, '/mau-nail/', ...LEGAL_PAGES.map(({ route }) => route)];
 
 const EXPECTED_CHANNELS = [
   FACEBOOK_URL,
@@ -974,6 +974,50 @@ async function main() {
       assert.ok(postGraph.some(n => n['@type'] === 'BlogPosting'), 'Article page missing BlogPosting');
 
       return 'rel=ai-catalog, 4-locale bidirectional hreflang, and JSON-LD @graph schemas verified';
+    });
+
+    await runCheck('6c. Search appearance', 'Square favicon, homepage copy and indexable main menu URLs', async () => {
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const page = await context.newPage();
+        await page.goto(baseUrl);
+        assert.match(await page.title(), /Neko Nail.*Tiệm nail Hàn - Nhật.*Hà Nội/);
+        const description = await page.locator('meta[name="description"]').getAttribute('content');
+        assert.match(description, /Xem mẫu móng thật, tra bảng giá và nhắn tiệm để đặt lịch/);
+        assert.ok(description.length >= 145 && description.length <= 160);
+        assert.match(await page.locator('.hero .intro').textContent(), /xem mẫu móng thật, tra bảng giá.*đặt lịch/);
+
+        const favicon = page.locator('head link[rel="icon"]');
+        assert.equal(await favicon.getAttribute('sizes'), '96x96');
+        const icon = await fetch(new URL(await favicon.getAttribute('href'), baseUrl));
+        assert.equal(icon.status, 200);
+        assert.match(icon.headers.get('content-type'), /^image\/png/);
+        const image = Buffer.from(await icon.arrayBuffer());
+        assert.equal(image.toString('ascii', 12, 16), 'IHDR');
+        assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [96, 96]);
+
+        const menuPaths = await page.locator('.desktop-nav a').evaluateAll(links =>
+          links.map(link => link.getAttribute('href'))
+        );
+        assert.deepEqual(menuPaths, ['/mau-nail/', '/lam-nail-chua-boc/', '/dao-tao-nail-ha-noi/', '/cam-nang/', '/lien-he/']);
+        const sitemap = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+        for (const route of menuPaths) {
+          const response = await page.goto(`${baseUrl}${route}`);
+          assert.equal(response.status(), 200, route);
+          assert.doesNotMatch(response.headers()['x-robots-tag'] ?? '', /noindex|none/i, route);
+          const robots = await page.locator('meta[name="robots"]').evaluateAll(tags => tags.map(tag => tag.content).join(','));
+          assert.doesNotMatch(robots, /noindex|none/i, route);
+          assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), SITE_ORIGIN + route);
+          assert.ok(sitemap.includes(`<loc>${SITE_ORIGIN}${route}</loc>`), route);
+          assert.equal(await page.locator('main h1').count(), 1, route);
+        }
+
+        await page.goto(`${baseUrl}/mau-nail/`);
+        assert.equal(await page.locator('.gallery-grid .look-card').count(), 6);
+        return '96 × 96 PNG and all 5 static menu routes verified';
+      } finally {
+        await context.close();
+      }
     });
 
     // 7. Remote MCP Server (/mcp)

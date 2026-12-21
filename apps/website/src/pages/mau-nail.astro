@@ -1,0 +1,20 @@
+---
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import NailGallery from '../components/NailGallery.astro';
+import { ROUTES } from '../data/routes';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const breadcrumbs = [{ label: 'Trang chủ', href: ROUTES.home }, { label: 'Mẫu nail' }];
+---
+<BaseLayout
+  title="Mẫu nail Hàn - Nhật tại Hà Nội | Neko Nail Chùa Bộc"
+  description="Xem mẫu nail thật tại Neko Nail Chùa Bộc, Hà Nội. Chọn theo phong cách, xem chi tiết từng mẫu, tra bảng giá rồi nhắn tiệm để hẹn làm bộ móng theo gu của bạn."
+  breadcrumbs={breadcrumbs}
+  withLookPreviews
+>
+  <div class="wrap">
+    <Breadcrumbs items={breadcrumbs} locale="vi" />
+    <NailGallery standalone />
+    <div class="page-end"></div>
+  </div>
+</BaseLayout>

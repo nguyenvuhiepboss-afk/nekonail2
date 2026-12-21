@@ -4,7 +4,6 @@ import '../styles/base.css';
 import '../styles/layout.css';
 import '../styles/components.css';
 import { getImage } from 'astro:assets';
-import logo from '../assets/images/logo.png';
 import bodyLatinFont from '../assets/fonts/plus-jakarta-sans-normal-latin.woff2?url';
 import displayLatinFont from '../assets/fonts/playfair-display-normal-400-latin.woff2?url';
 import { absoluteUrl, COURSE_CLUSTER_PATHS, getHreflangForPath, SALON_CLUSTER_PATHS } from '../data/routes';
@@ -113,7 +112,7 @@ const graph = {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#F5EDE4" />
-    <link rel="icon" type="image/png" href={logo.src} />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png" />
     <link rel="preload" href={bodyLatinFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={displayLatinFont} as="font" type="font/woff2" crossorigin />
     {heroPreload && <link rel="preload" as="image" imagesrcset={heroPreload.srcSet.attribute}

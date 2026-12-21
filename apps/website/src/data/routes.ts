@@ -4,6 +4,7 @@ export const SITE_ORIGIN = 'https://nekonail.vn';
 
 export const ROUTES = {
   home: '/',
+  gallery: '/mau-nail/',
   pricing: '/lam-nail-chua-boc/',
   courses: '/dao-tao-nail-ha-noi/',
   contact: '/lien-he/',
@@ -50,7 +51,7 @@ export const SALON_CLUSTER_PATHS = new Set(Object.values(SALON_LOCALE_ROUTES));
 export const COURSE_CLUSTER_PATHS = new Set(Object.values(COURSE_LOCALE_ROUTES));
 
 export const NAV_ITEMS = [
-  { key: 'mau-nail', href: '/#mau-nail' },
+  { key: 'mau-nail', href: ROUTES.gallery },
   { key: 'bang-gia', href: ROUTES.pricing },
   { key: 'hoc-nail', href: ROUTES.courses },
   { key: 'blog', href: ROUTES.blog },
