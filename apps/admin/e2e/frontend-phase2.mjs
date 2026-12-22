@@ -83,7 +83,7 @@ function fixture(interruptAfterStore) {
       return value;
     },
   };
-  async function attach(page, userId) {
+  async function attach(page, userId, billsReady) {
     await page.route('**/api/**', async (route) => {
       const input = route.request();
       const method = input.method();
@@ -92,6 +92,7 @@ function fixture(interruptAfterStore) {
       const body = input.postDataBuffer() ?? undefined;
       const request = new Request(input.url(), { method, headers, body });
       const path = new URL(input.url()).pathname;
+      if (method === 'GET' && path === '/api/bills') await billsReady;
       if (method !== 'GET')
         writes.push({ path, key: headers.get('idempotency-key'), body });
       if (
@@ -161,13 +162,14 @@ try {
       isMobile: true,
       hasTouch: true,
     });
+    const { promise: billsReady, resolve: releaseBills } = Promise.withResolvers();
     try {
       const page = await context.newPage();
       await page.clock.setFixedTime(fixedTime);
       page.setDefaultTimeout(8_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await data.attach(page, 'u0');
+      await data.attach(page, 'u0', billsReady);
       await page.goto(base);
       await page.getByRole('button', { name: 'Thêm lịch hẹn' }).tap();
       const customer = `Khách thử ${width}`;
@@ -180,6 +182,13 @@ try {
       await inline.getByRole('button', { name: /Ghi vào ngày/ }).tap();
       const entry = row(page, customer);
       await entry.locator('summary').waitFor();
+      await inline.locator('fieldset:not([disabled])').waitFor();
+      const nextName = inline.getByRole('textbox', { name: 'Tên khách' });
+      await nextName.fill('Lịch đang nhập');
+      releaseBills();
+      await page.getByText('Đang tải thêm lịch và bill…').waitFor({ state: 'hidden' });
+      assert.equal(await nextName.inputValue(), 'Lịch đang nhập');
+      await nextName.clear();
       const [first, retry] = data.writes;
       assert.equal(first.key, retry.key);
       assert.deepEqual(first.body, retry.body);
@@ -403,6 +412,7 @@ try {
         `PASS ${width}px: lịch, mất phản hồi, tải lại, 2 ảnh và 2 phiên duyệt`,
       );
     } finally {
+      releaseBills();
       await otherContext.close();
       await context.close();
       data.sqlite.close();

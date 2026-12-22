@@ -16,6 +16,7 @@ export default function Home({
   appointments,
   bills,
   summary,
+  workspaceReady,
   demo,
   showCalendar,
   addAppointment,
@@ -27,6 +28,7 @@ export default function Home({
   appointments: AppointmentRow[];
   bills: BillRow[];
   summary?: TodaySummary;
+  workspaceReady: boolean;
   demo: boolean;
   showCalendar: () => void;
   addAppointment?: () => void;
@@ -62,29 +64,31 @@ export default function Home({
         id="title-home"
         demo={demo}
       />
-      <div className="metrics home-metrics">
-        <Metric
-          label="Doanh thu hôm nay"
-          value={compactMoney(revenue)}
-          caption={`${summary?.approvedCount ?? approved.length} bill đã duyệt`}
-          featured
-        />
-        <Metric
-          label="Lịch hẹn hôm nay"
-          value={summary?.activeCount ?? scheduled.length}
-          caption={`${upcoming.length} lịch sắp tới`}
-        />
-        <button
-          className="card metric home-pending-metric"
-          type="button"
-          onClick={() => showPending()}
-        >
-          <span className="label">Bill chờ duyệt</span>
-          <strong>{summary?.pendingCount ?? pending.length}</strong>
-          <small>Cần kiểm tra</small>
-        </button>
-      </div>
-      {addAppointment && chooseBill && (
+      {workspaceReady && (
+        <div className="metrics home-metrics">
+          <Metric
+            label="Doanh thu hôm nay"
+            value={compactMoney(revenue)}
+            caption={`${summary?.approvedCount ?? approved.length} bill đã duyệt`}
+            featured
+          />
+          <Metric
+            label="Lịch hẹn hôm nay"
+            value={summary?.activeCount ?? scheduled.length}
+            caption={`${upcoming.length} lịch sắp tới`}
+          />
+          <button
+            className="card metric home-pending-metric"
+            type="button"
+            onClick={() => showPending()}
+          >
+            <span className="label">Bill chờ duyệt</span>
+            <strong>{summary?.pendingCount ?? pending.length}</strong>
+            <small>Cần kiểm tra</small>
+          </button>
+        </div>
+      )}
+      {addAppointment && (
         <>
           <div className="section-head">
             <h2>Thao tác nhanh</h2>
@@ -94,85 +98,89 @@ export default function Home({
               <Icon name="plus" />
               <span>Thêm lịch hẹn</span>
             </button>
-            <button className="secondary" type="button" onClick={chooseBill}>
-              <Icon name="bill" />
-              <span>Ghi bill mới</span>
-            </button>
+            {chooseBill && (
+              <button className="secondary" type="button" onClick={chooseBill}>
+                <Icon name="bill" />
+                <span>Ghi bill mới</span>
+              </button>
+            )}
           </div>
         </>
       )}
-      <div className="dashboard-grid">
-        <div>
-          <div className="section-head">
-            <h2>Lịch tiếp theo</h2>
-            <button
-              className="text-button"
-              type="button"
-              onClick={showCalendar}
-            >
-              Xem lịch
-            </button>
-          </div>
-          <div className="card pad stack">
-            {upcoming.slice(0, 3).map((appointment, index) => (
-              <Fragment key={appointment.id}>
-                {index > 0 && <hr className="divider" />}
-                <div className="appointment">
-                  <div className="time">{appointment.appointmentTime}</div>
-                  <div className="appt-body">
-                    <h3>{appointment.customer.fullName}</h3>
-                    <p>
-                      {appointment.staffName
-                        ? `${appointment.staffName} phụ trách`
-                        : 'Chưa có bill'}
-                    </p>
+      {workspaceReady && (
+        <div className="dashboard-grid">
+          <div>
+            <div className="section-head">
+              <h2>Lịch tiếp theo</h2>
+              <button
+                className="text-button"
+                type="button"
+                onClick={showCalendar}
+              >
+                Xem lịch
+              </button>
+            </div>
+            <div className="card pad stack">
+              {upcoming.slice(0, 3).map((appointment, index) => (
+                <Fragment key={appointment.id}>
+                  {index > 0 && <hr className="divider" />}
+                  <div className="appointment">
+                    <div className="time">{appointment.appointmentTime}</div>
+                    <div className="appt-body">
+                      <h3>{appointment.customer.fullName}</h3>
+                      <p>
+                        {appointment.staffName
+                          ? `${appointment.staffName} phụ trách`
+                          : 'Chưa có bill'}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </Fragment>
-            ))}
-            {!upcoming.length && (
-              <p className="note compact-note">
-                Hôm nay không còn lịch sắp tới.
-              </p>
-            )}
+                </Fragment>
+              ))}
+              {!upcoming.length && (
+                <p className="note compact-note">
+                  Hôm nay không còn lịch sắp tới.
+                </p>
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="section-head">
+              <h2>Bill chờ duyệt</h2>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => showPending()}
+              >
+                Xem bill
+              </button>
+            </div>
+            <div className="card pad">
+              {pending.map((bill, index) => (
+                <Fragment key={bill.id}>
+                  {index > 0 && <hr className="divider" />}
+                  <button
+                    className="home-pending-row"
+                    type="button"
+                    onClick={() => showPending(bill.id)}
+                  >
+                    <span className="row-label">
+                      <strong>
+                        {bill.billCode} · {bill.customer.fullName}
+                      </strong>
+                      <small>{billDate(bill)}</small>
+                    </span>
+                    <span className="amount">{money(bill.totalAmountVnd)}</span>
+                  </button>
+                </Fragment>
+              ))}
+              {!pending.length && (
+                <p className="note compact-note">Không có bill chờ duyệt.</p>
+              )}
+            </div>
           </div>
         </div>
-        <div>
-          <div className="section-head">
-            <h2>Bill chờ duyệt</h2>
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => showPending()}
-            >
-              Xem bill
-            </button>
-          </div>
-          <div className="card pad">
-            {pending.map((bill, index) => (
-              <Fragment key={bill.id}>
-                {index > 0 && <hr className="divider" />}
-                <button
-                  className="home-pending-row"
-                  type="button"
-                  onClick={() => showPending(bill.id)}
-                >
-                  <span className="row-label">
-                    <strong>
-                      {bill.billCode} · {bill.customer.fullName}
-                    </strong>
-                    <small>{billDate(bill)}</small>
-                  </span>
-                  <span className="amount">{money(bill.totalAmountVnd)}</span>
-                </button>
-              </Fragment>
-            ))}
-            {!pending.length && (
-              <p className="note compact-note">Không có bill chờ duyệt.</p>
-            )}
-          </div>
-        </div>
-      </div>
+      )}
     </section>
   );
 }

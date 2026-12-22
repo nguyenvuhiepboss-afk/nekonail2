@@ -32,6 +32,7 @@ export type TodaySummary = {
 export type StaffMember = Pick<User, 'id' | 'fullName'>;
 
 type ApiPage<T> = { items: T[]; nextCursor: string | null };
+const workspacePageLimit = '100';
 type Admin = User & { role: 'admin'; isActive: true };
 type ErrorDetails = {
   code?: string;
@@ -141,16 +142,18 @@ async function readPages<T extends { id: string }>(
   path: string,
   signal: AbortSignal,
   filters?: URLSearchParams,
+  firstPage?: ApiPage<T>,
 ): Promise<T[]> {
   const records = new Map<string, T>();
   const cursors = new Set<string>();
   const params = new URLSearchParams(filters);
-  params.set('limit', '100');
+  params.set('limit', workspacePageLimit);
   for (;;) {
-    const { items, nextCursor } = await read<ApiPage<T>>(
+    const { items, nextCursor } = firstPage ?? await read<ApiPage<T>>(
       `${path}?${params}`,
       signal,
     );
+    firstPage = undefined;
     if (!Array.isArray(items)) throw new ApiError(502);
     for (const item of items) records.set(item.id, item);
     if (nextCursor === null) return [...records.values()];
@@ -166,12 +169,27 @@ async function readPages<T extends { id: string }>(
   }
 }
 
+export async function getFirstAppointmentPage(signal: AbortSignal) {
+  const page = await read<ApiPage<AppointmentRow>>(
+    `appointments?limit=${workspacePageLimit}`,
+    signal,
+  );
+  if (!Array.isArray(page.items)) throw new ApiError(502);
+  return page;
+}
+
 export async function getWorkspace(
   signal: AbortSignal,
   phase2 = false,
+  firstAppointments?: ApiPage<AppointmentRow>,
 ): Promise<WorkspaceData> {
   const [appointments, bills, today] = await Promise.all([
-    readPages<AppointmentRow>('appointments', signal),
+    readPages<AppointmentRow>(
+      'appointments',
+      signal,
+      undefined,
+      firstAppointments,
+    ),
     readPages<BillRow>('bills', signal),
     phase2 ? read<TodaySummary>('today', signal) : undefined,
   ]);
