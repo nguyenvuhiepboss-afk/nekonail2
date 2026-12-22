@@ -244,26 +244,9 @@ export default function App({
     return true;
   }
 
-  async function addAppointment(draft: AppointmentDraft, customerId?: string) {
-    if (!live) return demo?.addAppointment(draft, customerId);
-    try {
-      await live.actions.addAppointment({ ...draft, customerId });
-    } catch (error) {
-      if (!(
-        error instanceof ApiError &&
-        error.code === 'CUSTOMER_CONFIRM' &&
-        error.customerId
-      )) {
-        throw error;
-      }
-      return (
-        data.customers.find((customer) => customer.id === error.customerId) ?? {
-          id: error.customerId,
-          fullName: '',
-          phoneRaw: draft.phoneRaw,
-        }
-      );
-    }
+  async function addAppointment(draft: AppointmentDraft) {
+    if (live) await live.actions.addAppointment(draft);
+    else demo?.addAppointment(draft);
   }
 
   function afterApproval(

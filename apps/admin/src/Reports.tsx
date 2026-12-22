@@ -511,6 +511,7 @@ function AppointmentHistory({ row }: { row: AppointmentRow }) {
         <strong>
           {displayDate(row.appointmentDate)} · {row.appointmentTime}
         </strong>
+        <small>{row.customer.fullName}</small>
         <small>
           {row.staffName && `${row.staffName} làm · `}Cọc{' '}
           {money(row.depositVnd)}
@@ -528,6 +529,7 @@ function BillHistory({ row }: { row: BillRow }) {
     <div className="history-row">
       <div>
         <strong>{billDate(row)}</strong>
+        <small>{row.customer.fullName}</small>
         <small>{row.staffName} làm</small>
         <small>
           {row.billCode} · {payments[row.paymentMethod]}

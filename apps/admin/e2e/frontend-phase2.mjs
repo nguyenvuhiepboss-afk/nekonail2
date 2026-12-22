@@ -377,6 +377,21 @@ try {
           .get(cancelName).status,
         'cancelled',
       );
+
+      const newName = `Tên mới ${width}`;
+      await fillAppointment(page, newName, '+84 100 000 081');
+      await row(page, newName).locator('summary').waitFor();
+      await row(page, customer).locator('summary').getByText('15:20').waitFor();
+      await nav(page, 'Báo cáo').tap();
+      await page.getByRole('tab', { name: 'Khách hàng', exact: true }).tap();
+      await page.getByRole('searchbox').fill('0100000081');
+      const card = page.locator('.customer-card').filter({ hasText: newName });
+      await card.waitFor();
+      assert.equal(await page.locator('.customer-card').count(), 1);
+      await card.tap();
+      const visits = sheet(page).locator('.history-section').filter({ hasText: 'Lịch sử đặt lịch' });
+      await visits.getByText(customer, { exact: true }).waitFor();
+      await visits.getByText(newName, { exact: true }).waitFor();
       assert.deepEqual(errors, []);
       assert.equal(
         await page.evaluate(

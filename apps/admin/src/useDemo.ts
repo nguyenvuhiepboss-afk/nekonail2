@@ -42,12 +42,13 @@ export function useDemo() {
   const appointments: AppointmentRow[] = data.appointments
     .map((appointment) => {
       const bill = liveBillByAppointment.get(appointment.id);
-      const { id, fullName, phoneRaw } = customerById.get(
+      const { customerName, ...fields } = appointment;
+      const { id, phoneRaw } = customerById.get(
         appointment.customerId,
       )!;
       return {
-        ...appointment,
-        customer: { id, fullName, phoneRaw },
+        ...fields,
+        customer: { id, fullName: customerName, phoneRaw },
         billId: bill?.id ?? null,
         staffId: bill?.staffId ?? null,
         staffName: bill ? (userById.get(bill.staffId)?.fullName ?? null) : null,
@@ -65,41 +66,38 @@ export function useDemo() {
     }))
     .sort(billOrder);
 
-  function addAppointment(draft: AppointmentDraft, customerId?: string) {
+  function addAppointment(draft: AppointmentDraft) {
     const phoneNormalized = normalizePhone(draft.phoneRaw);
-    const existing = data.customers.find(
-      (customer) => customer.phoneNormalized === phoneNormalized,
-    );
-    if (
-      existing &&
-      existing.id !== customerId &&
-      existing.fullName.toLocaleLowerCase('vi') !==
-        draft.fullName.toLocaleLowerCase('vi')
-    ) {
-      return existing;
-    }
-    const customer: Customer = existing ?? {
-      id: crypto.randomUUID(),
-      fullName: draft.fullName,
-      phoneRaw: draft.phoneRaw,
-      phoneNormalized,
-    };
-    const appointment: Appointment = {
-      id: crypto.randomUUID(),
-      customerId: customer.id,
-      appointmentDate: draft.appointmentDate,
-      appointmentTime: draft.appointmentTime,
-      source: draft.source,
-      depositVnd: draft.depositVnd,
-      status: 'active',
-    };
-    setData((current) => ({
-      ...current,
-      customers: existing
-        ? current.customers
-        : [...current.customers, customer],
-      appointments: [...current.appointments, appointment],
-    }));
+    const appointmentId = crypto.randomUUID();
+    const newCustomerId = crypto.randomUUID();
+    setData((current) => {
+      const existing = current.customers.find(
+        (customer) => customer.phoneNormalized === phoneNormalized,
+      );
+      const customer: Customer = {
+        id: existing?.id ?? newCustomerId,
+        fullName: draft.fullName,
+        phoneRaw: existing?.phoneRaw ?? draft.phoneRaw,
+        phoneNormalized,
+      };
+      const appointment: Appointment & { customerName: string } = {
+        id: appointmentId,
+        customerId: customer.id,
+        customerName: draft.fullName,
+        appointmentDate: draft.appointmentDate,
+        appointmentTime: draft.appointmentTime,
+        source: draft.source,
+        depositVnd: draft.depositVnd,
+        status: 'active',
+      };
+      return {
+        ...current,
+        customers: existing
+          ? current.customers.map((row) => row.id === customer.id ? customer : row)
+          : [...current.customers, customer],
+        appointments: [...current.appointments, appointment],
+      };
+    });
   }
 
   function changeAppointment(

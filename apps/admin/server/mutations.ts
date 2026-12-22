@@ -84,23 +84,21 @@ export class AdminMutations {
     if (!phone) invalid('phoneRaw');
     const name = normalizeName(input.fullName);
     const result = await this.execute('appointment.create', 'appointment', '', id, input, [
-      `( ? IS NULL AND NOT EXISTS (
-          SELECT 1 FROM customers WHERE phone_normalized = ? AND name_search <> ?
-        )) OR EXISTS (SELECT 1 FROM customers WHERE id = ? AND phone_normalized = ?)`,
-      input.customerId ?? null, phone, name, input.customerId ?? null, phone,
+      `? IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id = ? AND phone_normalized = ?)`,
+      input.customerId ?? null, input.customerId ?? null, phone,
     ], (attempt) => [
       [`INSERT INTO customers (id, full_name, name_search, phone_raw, phone_normalized)
-        SELECT ?, ?, ?, ?, ? WHERE ` + ownAttempt + ' ON CONFLICT(phone_normalized) DO NOTHING',
-      crypto.randomUUID(), input.fullName, name, input.phoneRaw, phone, attempt],
+        SELECT ?, ?, ?, ?, ? WHERE ` + ownAttempt + `
+        ON CONFLICT(phone_normalized) DO UPDATE SET
+          full_name = excluded.full_name, name_search = excluded.name_search, updated_at = ?
+        WHERE customers.full_name <> excluded.full_name OR customers.name_search <> excluded.name_search`,
+      crypto.randomUUID(), input.fullName, name, input.phoneRaw, phone, attempt, this.clock.toISOString()],
+      // The insert trigger captures the profile name inside this same transaction.
       [`INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, created_by)
         SELECT ?, id, ?, ?, ?, ?, ? FROM customers WHERE phone_normalized = ? AND ` + ownAttempt,
       id, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd, this.actor, phone, attempt],
     ]);
     if (result) return this.appointmentResult(result, 201);
-    const existing = await this.repository.findCustomerByPhone(input.phoneRaw);
-    if (existing && input.customerId === undefined) {
-      throw new ApiProblem(409, 'CUSTOMER_CONFIRM', 'Số điện thoại đã thuộc một tên khác.', { customerId: existing.id });
-    }
     if (input.customerId !== undefined) invalid('customerId');
     changed();
   }

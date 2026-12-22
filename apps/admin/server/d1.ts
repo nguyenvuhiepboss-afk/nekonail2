@@ -131,7 +131,7 @@ interface RevenueRow {
 const appointmentSelect = `
   SELECT a.id, a.appointment_date AS appointmentDate, a.appointment_time AS appointmentTime,
     a.revision, a.source, a.deposit_vnd AS depositVnd, a.status, b.id AS billId, b.staff_id AS staffId,
-    u.full_name AS staffName, c.id AS customerId, c.full_name AS customerName, c.phone_raw AS customerPhone
+    u.full_name AS staffName, c.id AS customerId, a.customer_name AS customerName, c.phone_raw AS customerPhone
   FROM appointments a
   JOIN customers c ON c.id = a.customer_id
   LEFT JOIN bills b ON b.appointment_id = a.id AND b.status IN ('pending', 'approved')
@@ -142,7 +142,7 @@ const billSelect = `
   SELECT b.id, b.bill_code AS billCode, b.appointment_id AS appointmentId, b.staff_id AS staffId,
     u.full_name AS staffName, b.business_date AS businessDate, b.total_amount_vnd AS totalAmountVnd,
     b.payment_method AS paymentMethod, b.status, b.created_at AS createdAt, b.approved_at AS approvedAt,
-    b.approved_by AS approvedBy, c.id AS customerId, c.full_name AS customerName,
+    b.approved_by AS approvedBy, c.id AS customerId, a.customer_name AS customerName,
     c.phone_raw AS customerPhone,
     (
       SELECT json_group_array(json_object(
@@ -266,15 +266,6 @@ export class AdminRepository {
     return shapePage(results, limit, (row) => ['users', 'id', row.id], settingsUser);
   }
 
-  async findCustomerByPhone(rawPhone: string): Promise<Customer | null> {
-    const phone = normalizePhone(rawPhone);
-    if (phone === null) return null;
-    return this.db.prepare(`
-      SELECT id, full_name AS fullName, phone_raw AS phoneRaw, phone_normalized AS phoneNormalized
-      FROM customers WHERE phone_normalized = ?
-    `).bind(phone).first<Customer>();
-  }
-
   async getAppointment(id: string): Promise<Appointment | null> {
     const row = await this.db.prepare(appointmentSelect + ' WHERE a.id = ?').bind(id).first<AppointmentRow>();
     return row && appointmentFromRow(row);
@@ -324,7 +315,7 @@ export class AdminRepository {
     const name = normalizeName(filter.q ?? '');
     if (name) {
       const phone = name.replace(/\s/g, '').replace(/^\+84/, '0');
-      conditions.push('(instr(c.name_search, ?) > 0 OR instr(c.phone_normalized, ?) > 0)');
+      conditions.push('(instr(a.customer_name_search, ?) > 0 OR instr(c.phone_normalized, ?) > 0)');
       values.push(name, phone);
     }
     if (filter.cursor != null) {
@@ -377,7 +368,7 @@ export class AdminRepository {
   async exportBills(filter: BillFilter, maxRows: number) {
     const { conditions, values } = billConditions(filter);
     return (await this.db.prepare(`
-      SELECT b.bill_code AS billCode, b.business_date AS businessDate, c.full_name AS customerName,
+      SELECT b.bill_code AS billCode, b.business_date AS businessDate, a.customer_name AS customerName,
         c.phone_raw AS customerPhone, u.full_name AS staffName, b.status, b.payment_method AS paymentMethod,
         b.total_amount_vnd AS totalAmountVnd
       FROM bills b JOIN appointments a ON a.id = b.appointment_id

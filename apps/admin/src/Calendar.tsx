@@ -8,7 +8,6 @@ import {
   sources,
   type AppointmentDraft,
   type AppointmentRow,
-  type CustomerSummary,
   type Source,
 } from './model';
 import {
@@ -34,10 +33,7 @@ interface CalendarProps {
   demo: boolean;
   editing?: {
     addDay: (day: string) => void;
-    save: (
-      draft: AppointmentDraft,
-      customerId?: string,
-    ) => Promise<CustomerSummary | undefined> | CustomerSummary | undefined;
+    save: (draft: AppointmentDraft) => Promise<void> | void;
     edit: (appointment: AppointmentRow) => void;
     cancel: (appointment: AppointmentRow) => void;
     notify: (message: string) => void;
@@ -354,10 +350,6 @@ function InlineAppointment({
 }) {
   const [time, setTime] = useState('');
   const [deposit, setDeposit] = useState('');
-  const [conflict, setConflict] = useState<{
-    customer: CustomerSummary;
-    draft: AppointmentDraft;
-  }>();
   const form = useRef<HTMLFormElement>(null);
   const action = useFormAction();
 
@@ -402,27 +394,17 @@ function InlineAppointment({
     void persist(draft);
   }
 
-  function persist(draft: AppointmentDraft, customerId?: string) {
+  function persist(draft: AppointmentDraft) {
     return action.run(async () => {
-      const customer = await save(draft, customerId);
-      if (customer) {
-        setConflict({ customer, draft });
-      } else {
-        reset();
-        // A synchronous demo save and an API response use the same focus path.
-        requestAnimationFrame(() =>
-          inputRef.current?.focus({ preventScroll: true }),
-        );
-      }
+      await save(draft);
+      form.current?.reset();
+      setTime('');
+      setDeposit('');
+      onSaved();
+      requestAnimationFrame(() =>
+        inputRef.current?.focus({ preventScroll: true }),
+      );
     });
-  }
-
-  function reset() {
-    form.current?.reset();
-    setTime('');
-    setDeposit('');
-    setConflict(undefined);
-    onSaved();
   }
 
   return (
@@ -433,7 +415,6 @@ function InlineAppointment({
       onInput={(event) => {
         if (event.target instanceof HTMLInputElement)
           event.target.setCustomValidity('');
-        if (conflict) setConflict(undefined);
       }}
     >
       <fieldset
@@ -496,24 +477,6 @@ function InlineAppointment({
             />
           </label>
         </div>
-        {conflict && (
-          <div className="selection-note">
-            <p role="alert">
-              Số {conflict.customer.phoneRaw} đã có hồ sơ
-              {conflict.customer.fullName
-                ? ` của ${conflict.customer.fullName}`
-                : ''}
-              . Dùng hồ sơ hiện có?
-            </p>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void persist(conflict.draft, conflict.customer.id)}
-            >
-              Dùng hồ sơ hiện có
-            </button>
-          </div>
-        )}
         {action.error && (
           <p className="form-error" role="alert">
             {action.error}
