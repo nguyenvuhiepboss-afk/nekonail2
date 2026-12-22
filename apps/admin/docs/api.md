@@ -41,12 +41,15 @@ Thành công 200, tạo mới 201, bọc trong {data}. Danh sách trả data={it
 | GET hoặc POST /users | POST fullName,email,role | trang User hoặc User |
 | PATCH /users/{id} | role?,isActive? | User |
 | POST /users/{id}/commissions | rateBp,effectiveFrom (date) | {id,staffId,rateBp,effectiveFrom} |
+| GET /audit-history | category? (all,appointment,bill,settings), cursor?, limit? | trang sự kiện {id,action,actorName,createdAt,entityId,entityLabel,changes} |
 | GET /bills.csv | from,to,status,staffId tùy chọn | CSV UTF-8 có BOM |
 | GET /customers.csv | q tối đa 200 ký tự | CSV UTF-8 có BOM |
 
 Trong báo cáo lương, id và staffId cùng trỏ tới User.id. rateBp là tỷ lệ cuối kỳ để hiển thị. Giao diện dùng commissionVnd máy chủ trả về để giữ đúng các lần thay đổi tỷ lệ trong kỳ.
 
 Hai tuyến CSV dành cho Admin hoạt động khi bật phase2. Chỉ nhận các tham số đã liệt kê, mỗi tham số tối đa một lần. Ghi nhật ký trước khi trả tệp. Quá 1.000 dòng dữ liệu trả 422 EXPORT_TOO_LARGE, giao diện yêu cầu thu hẹp bộ lọc. Không trả tệp một phần.
+
+Lịch sử chỉnh sửa dành cho Admin đang hoạt động khi bật phase2. Thay đổi liệt kê theo `{field,before,after}`, mới nhất trước và phân định theo ID khi trùng thời điểm. Bản ghi trước migration `0010_admin_audit_history.sql` giữ thông tin sự kiện gốc. Nếu bản cũ thiếu dữ liệu trước và sau thì `changes` rỗng. Nhật ký ghi theo danh sách trường cho phép và bỏ qua thông tin liên hệ của khách, lý do hủy viết tự do và thông tin kho ảnh.
 
 Tra kiểu chi tiết theo api-foundation.openapi.yaml (đọc), api-phase2.openapi.yaml (lịch, bill, ảnh, nhân viên, Hôm nay) và api-phase3.openapi.yaml (khách, báo cáo, thiết lập). Hai tuyến CSV được mô tả trong api-phase4.openapi.yaml.
 

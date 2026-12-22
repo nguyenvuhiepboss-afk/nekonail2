@@ -1829,3 +1829,50 @@ dialog.modal:not([open]) {
 .account-row > form {
   padding-bottom: 12px;
 }
+
+.audit-events {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+}
+.audit-event {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.audit-meta,
+.audit-reference {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.audit-meta,
+.audit-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+.audit-changes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+.audit-changes > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px;
+  font-size: 0.875rem;
+}
+.audit-changes dt {
+  color: var(--muted);
+}
+.audit-changes dd {
+  margin: 0;
+}
+.audit-pages {
+  gap: 8px;
+  font-size: 0.8125rem;
+}

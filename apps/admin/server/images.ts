@@ -130,9 +130,11 @@ export async function handleBillImage(
         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)
     `).bind(folder === null ? 'preview:' + id : id, now.toISOString(), imageId, billId, id, hash, billId, actor),
     db.prepare(`
-      INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id)
-      SELECT ?, ?, 'bill.image.ready', 'bill_image', ?, ? WHERE changes() > 0
-    `).bind(crypto.randomUUID(), actor, imageId, requestId),
+      INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id, change_summary)
+      SELECT ?, ?, 'bill.image.ready', 'bill_image', id, ?,
+        json_object('after', json_object('imageNumber', sort_order + 1, 'imageState', state))
+      FROM bill_images WHERE id = ? AND changes() > 0
+    `).bind(crypto.randomUUID(), actor, requestId, imageId),
   ]);
   const current = await repository.findBillImage(billId, imageId, actor, true);
   if (!current || current.state !== 'ready') changed();

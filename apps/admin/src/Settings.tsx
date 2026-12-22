@@ -13,6 +13,7 @@ import {
 import type { Demo } from './useDemo';
 import { Dialog, Empty, Field, Heading } from './ui';
 import { Phase3Query, type AdminReadSession } from './Phase3Query';
+import AuditHistory from './AuditHistory';
 import {
   ApiError,
   changeAdminPassword,
@@ -122,6 +123,7 @@ export default function Settings({
           {(details) => <StoreCard details={details} />}
         </Phase3Query>
       ) : <StoreCard details={store} />}
+      <AuditHistory session={session} />
       {session ? (
         <Phase3Query key={accountRevision} load={getUsers} session={session} missing={
           <>
