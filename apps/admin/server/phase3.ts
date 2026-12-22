@@ -4,11 +4,14 @@ import { idPattern, invalid, jsonBody, missing, requestKey } from './http.ts';
 import { AdminMutations, rateLimitWrite } from './mutations.ts';
 import { payroll } from './payroll.ts';
 import { allow, businessClock, data, date, integer, oneOf, string } from './phase2.ts';
+import { listAuditHistory } from './audit-history.ts';
+import { auditCategories } from '../shared/audit-history.ts';
+import type { AuditCategory } from '../shared/audit-history.ts';
 
 const newest = ['\uffff', '\uffff', '\uffff'];
 const roles = ['admin', 'staff'] as const;
 
-function cursor(params: URLSearchParams, field: string): string[] | null {
+function cursor(params: URLSearchParams, field: string): [string, string, string] | null {
   const input = params.get(field);
   if (input === null) return null;
   if (input.length > 2048) invalid(field);
@@ -57,6 +60,15 @@ export async function handlePhase3(
 ): Promise<Response | undefined> {
   const method = request.method;
   const params = new URL(request.url).searchParams;
+  if (path === '/api/audit-history') {
+    allow(method, 'GET');
+    const category = params.get('category') ?? 'all';
+    if (!Object.hasOwn(auditCategories, category)) invalid('category');
+    const after = cursor(params, 'cursor');
+    if (after && (after[0] !== category || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(after[1])
+      || !idPattern.test(after[2]))) invalid('cursor');
+    return data(await listAuditHistory(db, category as AuditCategory, limit(params), after));
+  }
   const customerId = path.match(/^\/api\/customers\/([^/]+)$/)?.[1];
   if (path === '/api/customers') {
     allow(method, 'GET');

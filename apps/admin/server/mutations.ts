@@ -19,6 +19,18 @@ const preservesAdmin = `(role <> 'admin' OR is_active = 0 OR is_service_account 
   OR EXISTS (SELECT 1 FROM users other WHERE other.id <> users.id AND other.role = 'admin' AND other.is_active = 1 AND other.is_service_account = 0))`;
 const activeAdmin = "EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)";
 const ownAttempt = 'EXISTS (SELECT 1 FROM mutation_keys WHERE id = ?)';
+const auditSnapshots: Record<Entity, string> = {
+  appointment: `SELECT json_object('appointmentDate', appointment_date, 'appointmentTime', appointment_time,
+    'source', source, 'depositVnd', deposit_vnd, 'status', status) FROM appointments WHERE id = ?`,
+  bill: `SELECT json_object('businessDate', bill.business_date, 'totalAmountVnd', bill.total_amount_vnd,
+    'paymentMethod', bill.payment_method, 'staffName', staff.full_name, 'status', bill.status)
+    FROM bills bill JOIN users staff ON staff.id = bill.staff_id WHERE bill.id = ?`,
+  user: `SELECT json_object('role', role, 'isActive', is_active) FROM users WHERE id = ?`,
+  commission: `SELECT json_object('rateBp', rate_bp, 'effectiveFrom', effective_from)
+    FROM commission_history WHERE id = ?`,
+  store: `SELECT json_object('name', name, 'address', address, 'openTime', open_time, 'closeTime', close_time)
+    FROM stores WHERE id = ?`,
+};
 
 export class AdminMutations {
   private readonly db: AdminDatabase;
@@ -55,17 +67,20 @@ export class AdminMutations {
     const attempt = crypto.randomUUID();
     const hash = await digest(new TextEncoder().encode(JSON.stringify(payload)));
     const [condition, ...conditionParams] = eligibility;
+    const snapshot = auditSnapshots[entity];
     const statements: Query[] = [
-      [`INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id)
-        SELECT ?, ?, ?, ?, ?, ?, ?
+      [`INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id, audit_before)
+        SELECT ?, ?, ?, ?, ?, ?, ?, (${snapshot})
         WHERE ` + activeAdmin + ' AND (' + condition + `)
         ON CONFLICT(actor_id, operation, target_key, request_key) DO NOTHING`,
-      attempt, this.actor, operation, target, this.key, hash, resultId, this.actor, ...conditionParams],
+      attempt, this.actor, operation, target, this.key, hash, resultId, resultId, this.actor, ...conditionParams],
       ...write(attempt),
-      [`INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id)
-        SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0 AND ` + ownAttempt,
-      attempt, this.actor, operation, entity, resultId, this.requestId, attempt],
+      [`INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id, change_summary)
+        SELECT ?, ?, ?, ?, ?, ?, json_object('before', json(audit_before), 'after', json((${snapshot})))
+        FROM mutation_keys WHERE id = ? AND changes() > 0`,
+      attempt, this.actor, operation, entity, resultId, this.requestId, resultId, attempt],
       ...(after?.(attempt) ?? []),
+      ['UPDATE mutation_keys SET audit_before = NULL WHERE id = ? AND audit_before IS NOT NULL', attempt],
       [`SELECT id, payload_hash AS hash, result_id AS resultId FROM mutation_keys
         WHERE actor_id = ? AND operation = ? AND target_key = ? AND request_key = ?`,
       this.actor, operation, target, this.key],

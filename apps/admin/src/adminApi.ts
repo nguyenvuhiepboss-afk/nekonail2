@@ -11,6 +11,7 @@ import type {
   store,
   User,
 } from './model';
+import type { AuditCategory, AuditHistoryEntry } from '../shared/audit-history';
 
 export interface WorkspaceData {
   appointments: AppointmentRow[];
@@ -370,6 +371,12 @@ export const getPayroll = (range: PeriodRange, signal: AbortSignal) =>
 
 export const getStore = (signal: AbortSignal) =>
   read<StoreDetails>('store', signal);
+export function getAuditHistory(category: AuditCategory, cursor: string | null, signal: AbortSignal) {
+  const params = new URLSearchParams({ category, limit: '20' });
+  if (cursor) params.set('cursor', cursor);
+  return read<ApiPage<AuditHistoryEntry>>(`audit-history?${params}`, signal);
+}
+
 export const getUsers = (signal: AbortSignal) =>
   readPages<User & { commissionRateBp: number; commissionEffectiveFrom: string | null }>(
     'users',
