@@ -2,6 +2,8 @@
 
 Một kho mã cho hai ứng dụng. Chọn đúng dòng trước khi sửa hoặc mở PR.
 
+[Hướng dẫn Website](apps/website/README.md) · [Hướng dẫn Admin](apps/admin/README.md)
+
 | Việc cần làm | Thư mục | Đưa lên web |
 | --- | --- | --- |
 | **Website cho khách** · [nekonail.vn](https://nekonail.vn) | [`apps/website/`](apps/website/) · Astro | PR vào `main`. Cloudflare Pages `nekonail-web` tự build khi có thay đổi thuộc Website. |
