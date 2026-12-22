@@ -1,0 +1,172 @@
+name: Deploy Neko Nail Admin UI
+
+on:
+  pull_request:
+    branches: [admin-ui]
+    types: [closed]
+    paths: ['apps/admin/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nekonail-admin-production
+  cancel-in-progress: false
+
+env:
+  UI_BASELINE: 1d40be03d95938bbc572c6dac2241d3e6e75b44a
+  INITIAL_PAGES_DEPLOYMENT: 0f967e99-ea2d-4c56-aa02-66a389687995
+  CLOUDFLARE_ACCOUNT_ID: be09132a60d74294677265efd21b39ca
+
+jobs:
+  deploy:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout merged Admin UI
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check UI scope against the released Admin
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fnmatch
+          import os
+          import subprocess
+
+          baseline = os.environ["UI_BASELINE"]
+          allowed = (
+              "apps/admin/index.html",
+              "apps/admin/src/*.tsx",
+              "apps/admin/src/*.css",
+              "apps/admin/src/fonts/*.woff2",
+              "apps/admin/public/login.css",
+              "apps/admin/public/manifest.webmanifest",
+              "apps/admin/public/favicon.ico",
+              "apps/admin/public/apple-touch-icon.png",
+              "apps/admin/public/admin-icons/*.png",
+              "apps/admin/public/admin-icons/*.svg",
+              "apps/admin/public/admin-icons/*.webp",
+          )
+          result = subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z",
+               baseline, "HEAD", "--", "apps/admin"]
+          )
+          paths = [os.fsdecode(path) for path in result.split(b"\0") if path]
+          blocked = [path for path in paths if not any(fnmatch.fnmatchcase(path, p) for p in allowed)]
+          if blocked:
+              raise SystemExit("Blocked: run a separate Admin backend release for:\n- " + "\n- ".join(blocked))
+          if not paths:
+              print("Admin UI matches the release baseline.")
+          else:
+              print(f"Checked {len(paths)} Admin UI file(s).")
+          PY
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin/package-lock.json
+
+      - name: Build and test Admin
+        working-directory: apps/admin
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Verify production lineage
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Add NEKO_ADMIN_CLOUDFLARE_TOKEN to GitHub Actions secrets}"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.request
+
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/nekonail-admin"
+          request = urllib.request.Request(
+              url, headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]}
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              project = json.load(response)["result"]
+          deployment = project.get("canonical_deployment") or {}
+          if project.get("production_branch") != "main" or "admin.nekonail.vn" not in project.get("domains", []):
+              raise SystemExit("Admin production target changed. Review the release configuration.")
+          if deployment.get("id") == os.environ["INITIAL_PAGES_DEPLOYMENT"]:
+              print("Production matches the verified bootstrap deployment.")
+          else:
+              metadata = (deployment.get("deployment_trigger") or {}).get("metadata") or {}
+              commit = metadata.get("commit_hash") or ""
+              if not re.fullmatch(r"[0-9a-f]{40}", commit):
+                  raise SystemExit("Production changed outside Admin UI releases. Review before publishing.")
+              for ancestor, descendant in [(os.environ["UI_BASELINE"], commit), (commit, "HEAD")]:
+                  result = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant])
+                  if result.returncode:
+                      raise SystemExit("Production is outside this release lineage or newer than this PR.")
+              print("Production is an ancestor of this Admin UI release.")
+          PY
+          test "$(git ls-remote origin refs/heads/admin-ui | cut -f1)" = "$GITHUB_SHA"
+
+      - name: Deploy Admin UI to Cloudflare Pages
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          npx --yes wrangler@4.176.0 pages deploy dist \
+            --project-name=nekonail-admin \
+            --branch=main \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-message="Deploy Admin UI after PR merge"
+
+      - name: Verify active release and Admin entry points
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.request
+
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/nekonail-admin"
+          request = urllib.request.Request(
+              url, headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]}
+          )
+          for attempt in range(8):
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  deployment = json.load(response)["result"].get("canonical_deployment") or {}
+              metadata = (deployment.get("deployment_trigger") or {}).get("metadata") or {}
+              if metadata.get("commit_hash") == os.environ["GITHUB_SHA"] and deployment.get("latest_stage", {}).get("status") == "success":
+                  print("Expected commit is active in Cloudflare Pages production.")
+                  break
+              time.sleep(5)
+          else:
+              raise SystemExit("Cloudflare did not confirm the expected production commit.")
+          PY
+          origin=https://admin.nekonail.vn
+          for attempt in {1..8}; do
+            login=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$origin/login" || true)
+            identity=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$origin/api/me" || true)
+            if [[ "$login" == 200 && "$identity" == 401 ]]; then
+              echo "Admin login is available and the identity API requires a session."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Unexpected Admin responses: login=$login identity=$identity"
+          exit 1
