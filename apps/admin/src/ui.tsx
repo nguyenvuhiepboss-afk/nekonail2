@@ -282,7 +282,10 @@ export function TimeInput({
         const input = event.currentTarget;
         input.setCustomValidity('');
         const digits = input.value.replace(/\D/g, '').slice(0, 4);
-        onValue(digits.length === 4 ? parseTime(digits) || digits : digits);
+        // Appending 0 tests whether a fourth digit could complete a valid time.
+        const complete =
+          digits.length === 4 || (digits.length === 3 && !parseTime(`${digits}0`));
+        onValue(complete ? parseTime(digits) || digits : digits);
       }}
       onBlur={(event) => {
         const time = parseTime(event.currentTarget.value);
