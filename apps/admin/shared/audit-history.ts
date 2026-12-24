@@ -60,5 +60,6 @@ export type AuditHistoryEntry = {
   createdAt: string;
   entityId: string;
   entityLabel: string | null;
+  customerPhone: string | null;
   changes: Array<{ field: AuditField; before: AuditScalar; after: AuditScalar }>;
 };

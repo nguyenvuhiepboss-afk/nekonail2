@@ -415,7 +415,8 @@ export class AdminRepository {
           AND (instr(name_search, ?) > 0 OR (? <> '' AND instr(phone_normalized, ?) > 0))
         ORDER BY id DESC LIMIT ?
       )
-      SELECT c.id, c.full_name AS fullName, c.phone_raw AS phoneRaw, c.phone_normalized AS phoneNormalized,
+      SELECT c.id, c.full_name AS fullName, c.phone_raw AS phoneRaw,
+        coalesce(c.phone_normalized, '') AS phoneNormalized,
         latest.source AS latestSource, latest.status AS latestAppointmentStatus,
         (SELECT count(*) FROM bills b JOIN appointments a ON a.id = b.appointment_id
           WHERE a.customer_id = c.id AND b.status = 'approved') AS visitCount,
@@ -447,7 +448,7 @@ export class AdminRepository {
     type CancelledBill = BillRow & { cancelledAt: string; reason: string };
     const statements = [
       this.db.prepare(`
-        SELECT id, full_name AS fullName, phone_raw AS phoneRaw, phone_normalized AS phoneNormalized
+        SELECT id, full_name AS fullName, phone_raw AS phoneRaw, coalesce(phone_normalized, '') AS phoneNormalized
         FROM customers WHERE id = ?
       `).bind(id),
       this.db.prepare(`

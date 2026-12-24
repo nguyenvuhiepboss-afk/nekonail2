@@ -21,7 +21,7 @@ import {
 type AppointmentChange = Pick<
   Appointment,
   'appointmentDate' | 'appointmentTime' | 'depositVnd'
->;
+> & { phoneRaw?: string };
 
 const demoImages: Record<string, string> = { i1: imageOne, i2: imageTwo };
 const imageUrl = (id: string): string | undefined => demoImages[id];
@@ -71,9 +71,9 @@ export function useDemo() {
     const appointmentId = crypto.randomUUID();
     const newCustomerId = crypto.randomUUID();
     setData((current) => {
-      const existing = current.customers.find(
-        (customer) => customer.phoneNormalized === phoneNormalized,
-      );
+      const existing = phoneNormalized
+        ? current.customers.find((customer) => customer.phoneNormalized === phoneNormalized)
+        : undefined;
       const customer: Customer = {
         id: existing?.id ?? newCustomerId,
         fullName: draft.fullName,
@@ -104,6 +104,7 @@ export function useDemo() {
     id: string,
     change: AppointmentChange | { status: 'cancelled' },
   ) {
+    const newCustomerId = crypto.randomUUID();
     setData((current) => {
       if (
         current.bills.some(
@@ -111,13 +112,32 @@ export function useDemo() {
         )
       )
         return current;
+      const appointment = current.appointments.find((row) => row.id === id && row.status === 'active');
+      if (!appointment) return current;
+      const { phoneRaw, ...fields } = 'status' in change ? { ...change, phoneRaw: undefined } : change;
+      let customerId = appointment.customerId;
+      let customers = current.customers;
+      const customer = customers.find((row) => row.id === customerId)!;
+      if (phoneRaw !== undefined && normalizePhone(phoneRaw) !== customer.phoneNormalized) {
+        const phoneNormalized = normalizePhone(phoneRaw);
+        const match = phoneNormalized
+          ? customers.find((row) => row.phoneNormalized === phoneNormalized)
+          : undefined;
+        const shared = current.appointments.some((row) => row.id !== id && row.customerId === customerId);
+        if (match) {
+          if (!shared) customers = customers.filter((row) => row.id !== customerId);
+          customerId = match.id;
+        } else if (shared) {
+          customerId = newCustomerId;
+          customers = [...customers, { id: customerId, fullName: appointment.customerName, phoneRaw, phoneNormalized }];
+        } else {
+          customers = customers.map((row) => row.id === customerId ? { ...row, phoneRaw, phoneNormalized } : row);
+        }
+      }
       return {
         ...current,
-        appointments: current.appointments.map((appointment) =>
-          appointment.id === id && appointment.status === 'active'
-            ? { ...appointment, ...change }
-            : appointment,
-        ),
+        customers,
+        appointments: current.appointments.map((row) => row.id === id ? { ...row, ...fields, customerId } : row),
       };
     });
   }

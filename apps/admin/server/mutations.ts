@@ -6,6 +6,7 @@ type Value = string | number | null;
 type Query = [sql: string, ...values: Value[]];
 type Entity = 'appointment' | 'bill' | 'user' | 'commission' | 'store';
 type AppointmentChanges = Partial<Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source' | 'revision'>>;
+type AppointmentEdit = AppointmentChanges & { phoneRaw?: string };
 type NewAppointment = Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source'> & {
   fullName: string; phoneRaw: string; customerId?: string;
 };
@@ -95,8 +96,9 @@ export class AdminMutations {
 
   async createAppointment(input: NewAppointment) {
     const id = crypto.randomUUID();
+    const newCustomerId = crypto.randomUUID();
     const phone = normalizePhone(input.phoneRaw);
-    if (!phone) invalid('phoneRaw');
+    if (input.phoneRaw && !phone) invalid('phoneRaw');
     const name = normalizeName(input.fullName);
     const result = await this.execute('appointment.create', 'appointment', '', id, input, [
       `? IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id = ? AND phone_normalized = ?)`,
@@ -107,37 +109,73 @@ export class AdminMutations {
         ON CONFLICT(phone_normalized) DO UPDATE SET
           full_name = excluded.full_name, name_search = excluded.name_search, updated_at = ?
         WHERE customers.full_name <> excluded.full_name OR customers.name_search <> excluded.name_search`,
-      crypto.randomUUID(), input.fullName, name, input.phoneRaw, phone, attempt, this.clock.toISOString()],
+      newCustomerId, input.fullName, name, input.phoneRaw, phone, attempt, this.clock.toISOString()],
       // The insert trigger captures the profile name inside this same transaction.
       [`INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, created_by)
-        SELECT ?, id, ?, ?, ?, ?, ? FROM customers WHERE phone_normalized = ? AND ` + ownAttempt,
-      id, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd, this.actor, phone, attempt],
+        SELECT ?, coalesce((SELECT id FROM customers WHERE phone_normalized = ?), ?), ?, ?, ?, ?, ?
+        WHERE ` + ownAttempt,
+      id, phone, newCustomerId, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd,
+      this.actor, attempt],
     ]);
     if (result) return this.appointmentResult(result, 201);
     if (input.customerId !== undefined) invalid('customerId');
     changed();
   }
 
-  async changeAppointment(id: string, input: AppointmentChanges, cancel: boolean) {
+  async changeAppointment(id: string, input: AppointmentEdit, cancel: boolean) {
     const operation = cancel ? 'appointment.cancel' : 'appointment.update';
+    const phoneRaw = input.phoneRaw;
+    const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+    if (phoneRaw && !phone) invalid('phoneRaw');
     // Older clients may omit revision. Use the version observed when handling their request.
-    const revision = input.revision ?? (await this.repository.getAppointment(id))?.revision ?? 0;
+    const current = input.revision === undefined || phoneRaw !== undefined
+      ? await this.repository.getAppointment(id) : null;
+    const revision = input.revision ?? current?.revision ?? 0;
+    const oldCustomerId = phoneRaw === undefined ? null : current?.customerId ?? null;
+    const newCustomerId = phoneRaw === undefined ? null : crypto.randomUUID();
     const now = this.clock.toISOString();
     const result = await this.execute(operation, 'appointment', id, id, input, [
       `EXISTS (SELECT 1 FROM appointments WHERE id = ? AND status = 'active' AND revision = ?)
        AND NOT EXISTS (SELECT 1 FROM bills WHERE appointment_id = ? AND status IN ('pending', 'approved'))`,
       id, revision, id,
-    ], (attempt) => [
-      cancel
-        ? [`UPDATE appointments SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?,
-             updated_at = ?, revision = revision + 1 WHERE id = ? AND ` + ownAttempt, now, this.actor, now, id, attempt]
-        : [`UPDATE appointments SET appointment_date = coalesce(?, appointment_date),
-             appointment_time = coalesce(?, appointment_time), source = coalesce(?, source),
-             deposit_vnd = coalesce(?, deposit_vnd), updated_at = ?, revision = revision + 1
-           WHERE id = ? AND ` + ownAttempt + ` AND (
-             appointment_date IS NOT coalesce(?, appointment_date) OR appointment_time IS NOT coalesce(?, appointment_time)
-             OR source IS NOT coalesce(?, source) OR deposit_vnd IS NOT coalesce(?, deposit_vnd)
-           )`, ...appointmentValues(input), now, id, attempt, ...appointmentValues(input)],
+    ], (attempt) => {
+      if (cancel) return [
+        [`UPDATE appointments SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?,
+          updated_at = ?, revision = revision + 1 WHERE id = ? AND ` + ownAttempt, now, this.actor, now, id, attempt],
+      ];
+      const writes: Query[] = [];
+      if (phoneRaw !== undefined) writes.push(
+        // Split a shared profile only for the appointment being edited.
+        [`INSERT INTO customers (id, full_name, name_search, phone_raw, phone_normalized)
+          SELECT ?, a.customer_name, a.customer_name_search, ?, ?
+          FROM appointments a JOIN customers c ON c.id = a.customer_id
+          WHERE a.id = ? AND c.phone_normalized IS NOT ?
+            AND EXISTS (SELECT 1 FROM appointments other WHERE other.customer_id = c.id AND other.id <> a.id)
+            AND ` + ownAttempt + ` ON CONFLICT(phone_normalized) DO NOTHING`,
+        newCustomerId, phoneRaw, phone, id, phone, attempt],
+        [`UPDATE customers SET phone_raw = ?, phone_normalized = ?, updated_at = ?
+          WHERE id = ? AND phone_normalized IS NOT ?
+            AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = ? AND id <> ?)
+            AND NOT EXISTS (SELECT 1 FROM customers WHERE phone_normalized = ?)
+            AND ` + ownAttempt,
+        phoneRaw, phone, now, oldCustomerId, phone, oldCustomerId, id, phone, attempt],
+      );
+      // changes() accounts for an in-place profile update in the preceding statement.
+      writes.push([`UPDATE appointments SET appointment_date = coalesce(?, appointment_date),
+          appointment_time = coalesce(?, appointment_time), source = coalesce(?, source),
+          deposit_vnd = coalesce(?, deposit_vnd), updated_at = ?, revision = revision + 1,
+          customer_id = coalesce((SELECT id FROM customers WHERE phone_normalized = ?),
+            (SELECT id FROM customers WHERE id = ?), customer_id)
+        WHERE id = ? AND ` + ownAttempt + ` AND (
+          appointment_date IS NOT coalesce(?, appointment_date) OR appointment_time IS NOT coalesce(?, appointment_time)
+          OR source IS NOT coalesce(?, source) OR deposit_vnd IS NOT coalesce(?, deposit_vnd)
+          OR (? AND (changes() > 0 OR (SELECT phone_normalized FROM customers WHERE id = customer_id) IS NOT ?))
+        )`, ...appointmentValues(input), now, phone, newCustomerId, id, attempt, ...appointmentValues(input),
+      Number(phoneRaw !== undefined), phone]);
+      return writes;
+    }, oldCustomerId === null ? undefined : (attempt) => [
+      [`DELETE FROM customers WHERE id = ? AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = ?)
+        AND ` + ownAttempt, oldCustomerId, oldCustomerId, attempt],
     ]);
     if (result) return this.appointmentResult(result);
     const row = await this.repository.getAppointment(id);

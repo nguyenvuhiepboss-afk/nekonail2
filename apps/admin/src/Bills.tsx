@@ -302,14 +302,15 @@ export function CreateBill({
         <div className="card pad">
           <strong>Khách từ lịch hẹn</strong>
           <div>
-            {appointment.customer.fullName} · {appointment.customer.phoneRaw}
+            {appointment.customer.fullName}
+            {appointment.customer.phoneRaw && ` · ${appointment.customer.phoneRaw}`}
           </div>
           <small>
             {displayDate(appointment.appointmentDate)} lúc{' '}
             {appointment.appointmentTime}
           </small>
         </div>
-        <div className="form-grid">
+        <div className="form-grid bill-date-payment">
           <Field label="Ngày tạo">
             <input name="date" type="date" defaultValue={today} required />
           </Field>
