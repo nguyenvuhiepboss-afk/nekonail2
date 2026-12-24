@@ -12,7 +12,7 @@ coverAlt: "Sơ đồ ba cách xếp lịch làm nail cưới theo ngày chụp v
 coverCaption: "Sơ đồ minh họa ba cách sắp lịch theo ngày chụp và ngày làm lễ."
 sources: ["https://nekonail.vn/lam-nail-chua-boc/", "https://nekonail.vn/terms-of-service/"]
 targetPath: "/lam-nail-chua-boc/"
-cta: {"intro": "Bạn gửi ngày chụp và ngày lễ để Neko xem lịch phù hợp cho mẫu bạn thích.", "label": "Nhắn Neko gửi hai ngày để chọn lịch", "href": "/lien-he/#booking", "id": "nn30_primary", "intent": "booking"}
+cta: {"intro": "Bạn gửi ngày chụp và ngày lễ để Neko xem lịch phù hợp cho mẫu bạn thích.", "label": "Nhắn Neko gửi hai ngày để chọn lịch", "href": "/lien-he/#booking", "id": "nn30_primary", "intent": "contact"}
 status: "published"
 ---
 
