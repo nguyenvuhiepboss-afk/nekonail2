@@ -90,6 +90,38 @@ test('appointments without a phone have distinct customer histories and can be b
   assert.equal(wrongCustomer.status, 422);
 });
 
+test('phone edits add a number, reuse a matching profile and keep other appointments intact', async (t) => {
+  const { api, sqlite } = setup(t);
+  const created = await api('/appointments', 'POST', { ...booking, phoneRaw: '' }, 'phone-edit-create');
+  const path = '/appointments/' + created.data.id;
+  const start = { phoneRaw: '0100 000 080', revision: 1 };
+  const added = await api(path, 'PATCH', start, 'phone-edit-add');
+  assert.equal(added.status, 200);
+  assert.equal(added.data.customerId, created.data.customerId);
+  assert.equal(added.data.customer.phoneRaw, '0100 000 080');
+  assert.equal(added.data.revision, 2);
+  const noChange = await api(path, 'PATCH', { phoneRaw: '+84 100 000 080', revision: 2 }, 'phone-edit-format');
+  assert.equal(noChange.data.revision, 2);
+  const stale = await api(path, 'PATCH', { phoneRaw: '', revision: 1 }, 'phone-edit-stale');
+  assert.equal(stale.status, 409);
+  assert.equal((await api(path, 'PATCH', { phoneRaw: 'abc' }, 'phone-edit-invalid')).status, 422);
+  const linked = await api(path, 'PATCH', { phoneRaw: booking.phoneRaw, revision: 2 }, 'phone-edit-link');
+  assert.equal(linked.status, 200);
+  assert.equal(linked.data.customerId, 'c1');
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM customers WHERE id = ?').get(created.data.customerId).n, 0);
+  assert.equal((await api('/customers/c1')).data.appointments.some(({ id }) => id === created.data.id), true);
+  const replay = await api(path, 'PATCH', start, 'phone-edit-add');
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.revision, 3);
+  const cleared = await api(path, 'PATCH', { phoneRaw: '', revision: 3 }, 'phone-edit-clear');
+  assert.equal(cleared.status, 200);
+  assert.notEqual(cleared.data.customerId, 'c1');
+  assert.equal(cleared.data.customer.phoneRaw, '');
+  assert.ok((await api('/appointments/a1')).data.customer.phoneRaw);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE entity_id = ? AND action = 'appointment.update'")
+    .get(created.data.id).n, 3);
+});
+
 test('invalid dates, values and oversized requests are rejected before insert', async (t) => {
   const { api, sqlite } = setup(t);
   assert.equal((await api('/appointments', 'POST', booking)).status, 422);

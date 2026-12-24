@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, devices, webkit } from 'playwright';
 import { handleAdminRequest } from '../server/api.ts';
 import { seedAdminTestSession } from '../server/admin-test-harness.mjs';
 
@@ -138,6 +138,27 @@ const row = (page, name) =>
   page.locator('.day-entry').filter({ hasText: name });
 const sheet = (page) => page.getByRole('dialog');
 
+async function assertBillFieldsFit(dialog) {
+  const date = await dialog.getByLabel('Ngày tạo').boundingBox();
+  const payment = await dialog.getByLabel('Thanh toán').boundingBox();
+  const form = await dialog.locator('.bill-date-payment').boundingBox();
+  assert.ok(date && payment && form);
+  assert.ok(payment.y >= date.y + date.height, 'Ngày tạo và Thanh toán xếp thành hai hàng');
+  for (const field of [date, payment]) {
+    assert.ok(field.x >= form.x - 1 && field.x + field.width <= form.x + form.width + 1,
+      'Ô nhập phải nằm trong chiều rộng của form');
+  }
+}
+
+async function assertToday(page) {
+  await page.locator('[data-day="2026-12-21"] .inline-appointment').waitFor();
+  await page.waitForFunction(() => {
+    const sticky = document.querySelector('.calendar-search-sticky').getBoundingClientRect();
+    const header = document.querySelector('[data-day="2026-12-21"] h2').getBoundingClientRect();
+    return header.top >= sticky.bottom - 1 && header.bottom < innerHeight;
+  });
+}
+
 async function fillAppointment(page, name, phone) {
   const form = page.locator('.inline-appointment');
   await form.getByRole('textbox', { name: 'Giờ hẹn' }).fill('1400');
@@ -148,7 +169,7 @@ async function fillAppointment(page, name, phone) {
 }
 
 try {
-  for (const width of [320, 360, 390, 430]) {
+  for (const width of [320, 360, 390, 414, 430]) {
     const context = await browser.newContext({
       viewport: { width, height: 844 },
       isMobile: true,
@@ -218,6 +239,7 @@ try {
       }
       await entry.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
       const create = sheet(page);
+      await assertBillFieldsFit(create);
       assert.equal(
         await create.locator('form input').first().getAttribute('name'),
         'amount',
@@ -397,6 +419,27 @@ try {
       const noPhoneRow = row(page, noPhoneName);
       await noPhoneRow.locator('summary').waitFor();
       assert.equal(await noPhoneRow.locator('.day-phone').textContent(), '');
+      await noPhoneRow.locator('summary').tap();
+      await noPhoneRow.getByRole('button', { name: 'Sửa lịch' }).tap();
+      await sheet(page).getByRole('textbox', { name: 'Số điện thoại (tùy chọn)' }).fill('0100000083');
+      await sheet(page).getByRole('button', { name: 'Lưu lịch', exact: true }).tap();
+      await noPhoneRow.locator('.day-phone').getByText('0100000083').waitFor();
+
+      const later = page.locator('.new-day-form');
+      await later.locator('input[type=date]').fill('2026-12-28');
+      await later.getByRole('button', { name: 'Thêm ngày', exact: true }).tap();
+      await page.locator('[data-day="2026-12-28"] .inline-appointment').waitFor();
+      const todayButton = page.locator('.calendar-search-sticky').getByRole('button', { name: 'Hôm nay' });
+      await todayButton.tap();
+      await assertToday(page);
+      await later.locator('input[type=date]').fill('2026-12-28');
+      await later.getByRole('button', { name: 'Thêm ngày', exact: true }).tap();
+      await nav(page, 'Bill').tap();
+      await nav(page, 'Lịch hẹn').tap();
+      await assertToday(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await todayButton.tap();
+      await assertToday(page);
 
       await nav(page, 'Báo cáo').tap();
       await page.getByRole('tab', { name: 'Khách hàng', exact: true }).tap();
@@ -427,4 +470,28 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+if (process.env.WEBKIT_PATH) {
+  const safari = await webkit.launch({ executablePath: process.env.WEBKIT_PATH });
+  const data = fixture(false);
+  try {
+    const page = await safari.newPage({ ...devices['iPhone 11'], viewport: { width: 414, height: 896 } });
+    await page.clock.setFixedTime(fixedTime);
+    await data.attach(page, 'u0');
+    await page.goto(base);
+    await nav(page, 'Lịch hẹn').tap();
+    const unbilled = page.locator('[data-day="2026-12-19"] .day-entry').filter({
+      has: page.getByText('15:00', { exact: true }),
+    });
+    await unbilled.locator('summary').tap();
+    await unbilled.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
+    await assertBillFieldsFit(sheet(page));
+    await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).scrollIntoViewIfNeeded();
+    assert.ok(await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).isVisible());
+    console.log('PASS WebKit 414px: form ghi bill kiểu iPhone 11');
+  } finally {
+    await safari.close();
+    data.sqlite.close();
+  }
 }

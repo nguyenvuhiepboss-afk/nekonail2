@@ -137,9 +137,8 @@ export default function App({
         .map((row) => row.appointmentDate),
     ]),
   ].sort();
-  const latestDay = days.at(-1) ?? today;
   const [calendarJump, setCalendarJump] = useState({
-    day: latestDay,
+    day: today,
     focus: false,
     key: 0,
   });
@@ -201,7 +200,7 @@ export default function App({
     toastTimer.current = window.setTimeout(() => setToast(''), 3500);
   }
 
-  function goCalendar({ day = latestDay, focus = false, choose = false } = {}) {
+  function goCalendar({ day = today, focus = false, choose = false } = {}) {
     setCalendarJump((current) => ({ day, focus, key: current.key + 1 }));
     setChoosingBill(choose);
     setPage('calendar');
@@ -452,7 +451,7 @@ export default function App({
               goCalendar({ day: change.appointmentDate });
               notify(
                 demo
-                  ? 'Đã đổi lịch và cập nhật tiền cọc mẫu.'
+                  ? 'Đã cập nhật lịch mẫu.'
                   : 'Đã cập nhật lịch hẹn.',
               );
             }}
