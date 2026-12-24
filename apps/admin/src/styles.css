@@ -1923,6 +1923,95 @@ dialog.modal:not([open]) {
 .account-row + .account-row {
   border-top: 1px solid var(--soft);
 }
+.account-row {
+  min-width: 0;
+}
+.account-create {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.account-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 0 12px;
+}
+.staff-information {
+  padding: 2px 12px 12px;
+  border: 1px solid var(--soft);
+  border-radius: 13px;
+  background: var(--light);
+}
+.staff-information-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.staff-information h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.staff-information-head .text-button {
+  font-size: 13px;
+}
+.staff-information dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.staff-information dt {
+  color: var(--muted);
+}
+.staff-information dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.staff-access-fields,
+.account-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 8px;
+}
+.staff-access-fields {
+  margin-bottom: 12px;
+}
+.staff-access-fields .field {
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  margin: 0;
+}
+.staff-access-fields select {
+  min-width: 0;
+}
+.account-actions {
+  padding-top: 12px;
+  border-top: 1px solid var(--soft);
+}
+.account-actions > button {
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.account-row .setting-row {
+  gap: 8px;
+}
+.account-row .setting-row > span:first-child {
+  min-width: 0;
+}
+.account-row .setting-row strong {
+  overflow-wrap: anywhere;
+}
+.account-dialog-copy {
+  margin: 0 0 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .account-row > summary {
   display: list-item;
   min-height: 44px;

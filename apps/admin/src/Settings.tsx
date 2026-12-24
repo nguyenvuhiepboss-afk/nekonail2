@@ -30,6 +30,13 @@ const permission = {
     'Quyền dự kiến: ghi và xem bill của mình, xem ảnh trong bill đó. Phạm vi xem lịch đang chờ chốt.',
 };
 
+const staffDialogTitles = {
+  edit: 'Sửa thông tin nhân viên',
+  reset: 'Đặt lại mật khẩu',
+  remove: 'Xóa tài khoản nhân viên?',
+};
+type StaffDialog = keyof typeof staffDialogTitles;
+
 export default function Settings({
   demo, session, actions, accountRevision, today, openAccount, notify,
 }: {
@@ -42,12 +49,30 @@ export default function Settings({
   notify: (message: string) => void;
 }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [staffDialog, setStaffDialog] = useState<{ user: User; action: StaffDialog }>();
 
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
     const staff = users.filter((user) => user.role === 'staff' && user.isActive);
     return (
       <>
+        <div className="section-head">
+          <h2>Tài khoản & phân quyền</h2>
+          {(demo || writable) && (
+            <button className="secondary account-create" type="button" onClick={openAccount}>
+              Tạo tài khoản
+            </button>
+          )}
+        </div>
+        <AccountList
+          users={users}
+          change={writable ? async (id, changes) => {
+            await writable.changeAccount(id, changes);
+            reload();
+            notify('Đã cập nhật quyền tài khoản.');
+          } : undefined}
+          openStaff={(user, action) => setStaffDialog({ user, action })}
+        />
         <div className="section-head"><h2>Hoa hồng nhân viên</h2></div>
         {!staff.length && <Empty>Chưa có nhân viên hoạt động</Empty>}
         <div className="list">
@@ -73,19 +98,6 @@ export default function Settings({
             />
           ))}
         </div>
-        <div className="section-head">
-          <h2>Tài khoản & phân quyền</h2>
-          {(demo || writable) && (
-            <button className="text-button" type="button" onClick={openAccount}>
-              Tạo tài khoản
-            </button>
-          )}
-        </div>
-        <AccountList users={users} change={writable ? async (id, changes) => {
-          await writable.changeAccount(id, changes);
-          reload();
-          notify('Đã cập nhật quyền tài khoản.');
-        } : undefined} />
       </>
     );
   }
@@ -117,6 +129,26 @@ export default function Settings({
           {accounts}
         </Phase3Query>
       ) : accounts(demo?.users ?? [])}
+      {staffDialog && (
+        <Dialog title={staffDialogTitles[staffDialog.action]} onClose={() => setStaffDialog(undefined)}>
+          {staffDialog.action === 'edit' ? (
+            <>
+              <Field label="Tên nhân viên"><input defaultValue={staffDialog.user.fullName} /></Field>
+              <Field label="Email"><input type="email" defaultValue={staffDialog.user.email} /></Field>
+              <p className="note">Tính năng lưu thông tin nhân viên chưa khả dụng.</p>
+            </>
+          ) : (
+            <p className="account-dialog-copy">
+              {staffDialog.action === 'reset'
+                ? 'Tính năng đặt lại mật khẩu nhân viên chưa khả dụng.'
+                : 'Tính năng xóa tài khoản nhân viên chưa khả dụng.'}
+            </p>
+          )}
+          <button className="secondary full" type="button" onClick={() => setStaffDialog(undefined)}>
+            Quay lại
+          </button>
+        </Dialog>
+      )}
       <div className="section-head"><h2>Quyền theo vai trò</h2></div>
       <div className="card pad permission-list">
         {(['admin', 'staff'] as const).map((role) => (
@@ -252,10 +284,11 @@ function StoreCard({ details }: { details: StoreDetails }) {
 }
 
 function AccountList({
-  users, change,
+  users, change, openStaff,
 }: {
   users: User[];
   change?: (id: string, changes: AccountChange) => Promise<void>;
+  openStaff?: (user: User, action: StaffDialog) => void;
 }) {
   return (
     <div className="card pad">
@@ -269,8 +302,8 @@ function AccountList({
             <span className="pill">{roles[user.role]}</span>
           </span>
         );
-        return change
-          ? <AccountRow key={user.id} user={user} summary={summary} change={change} />
+        return change || (user.role === 'staff' && openStaff)
+          ? <AccountRow key={user.id} user={user} summary={summary} change={change} openStaff={openStaff} />
           : <div className="account-row" key={user.id}>{summary}</div>;
       })}
     </div>
@@ -278,48 +311,87 @@ function AccountList({
 }
 
 function AccountRow({
-  user, summary, change,
+  user, summary, change, openStaff,
 }: {
   user: User;
   summary: ReactNode;
-  change: (id: string, changes: AccountChange) => Promise<void>;
+  change?: (id: string, changes: AccountChange) => Promise<void>;
+  openStaff?: (user: User, action: StaffDialog) => void;
+}) {
+  const staff = user.role === 'staff' && openStaff;
+  return (
+    <details className="account-row">
+      <summary>{summary}</summary>
+      {staff ? (
+        <div className="account-details">
+          <section className="staff-information">
+            <div className="staff-information-head">
+              <h3>Thông tin nhân viên</h3>
+              <button className="text-button" type="button" onClick={() => staff(user, 'edit')}
+                aria-label="Sửa thông tin nhân viên">
+                Sửa thông tin
+              </button>
+            </div>
+            <dl>
+              <dt>Tên nhân viên</dt><dd>{user.fullName}</dd>
+              <dt>Email</dt><dd>{user.email}</dd>
+            </dl>
+          </section>
+          <AccountPermissions user={user} change={change} />
+          <div className="account-actions">
+            <button className="secondary" type="button" onClick={() => staff(user, 'reset')}>
+              Đặt lại mật khẩu
+            </button>
+            <button className="secondary" type="button" onClick={() => staff(user, 'remove')}>
+              Xóa tài khoản
+            </button>
+          </div>
+        </div>
+      ) : <AccountPermissions user={user} change={change} />}
+    </details>
+  );
+}
+
+function AccountPermissions({ user, change }: {
+  user: User;
+  change?: (id: string, changes: AccountChange) => Promise<void>;
 }) {
   const action = useFormAction();
   const [role, setRole] = useState(user.role);
   const [isActive, setActive] = useState(user.isActive);
   const unchanged = role === user.role && isActive === user.isActive;
+  const staff = user.role === 'staff';
   return (
-    <details className="account-row">
-      <summary>{summary}</summary>
-      <form
-        onChange={() => action.setError('')}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!unchanged) void action.run(() => change(user.id, {
-            ...(role !== user.role && { role }),
-            ...(isActive !== user.isActive && { isActive }),
-          }));
-        }}
-      >
-        <Field label="Vai trò">
+    <form
+      onChange={() => action.setError('')}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (change && !unchanged) void action.run(() => change(user.id, {
+          ...(role !== user.role && { role }),
+          ...(isActive !== user.isActive && { isActive }),
+        }));
+      }}
+    >
+      <div className={staff ? 'staff-access-fields' : undefined}>
+        <Field label={staff ? 'Quyền' : 'Vai trò'}>
           <select value={role} disabled={action.busy} onChange={(event) => setRole(event.target.value as Role)}>
             <option value="admin">Quản trị</option>
             <option value="staff">Nhân viên</option>
           </select>
         </Field>
         <Field label="Trạng thái tài khoản">
-          <select value={isActive ? 'active' : 'locked'} disabled={action.busy}
+          <select value={isActive ? 'active' : 'locked'} disabled={!change || action.busy}
             onChange={(event) => setActive(event.target.value === 'active')}>
             <option value="active">Hoạt động</option>
             <option value="locked">Đã khóa</option>
           </select>
         </Field>
-        {action.error && <p className="form-error" role="alert">{action.error}</p>}
-        <button type="submit" className="secondary full" disabled={unchanged || action.busy}>
-          {action.busy ? 'Đang lưu…' : 'Lưu quyền tài khoản'}
-        </button>
-      </form>
-    </details>
+      </div>
+      {action.error && <p className="form-error" role="alert">{action.error}</p>}
+      <button type="submit" className="secondary full" disabled={!change || unchanged || action.busy}>
+        {action.busy ? 'Đang lưu…' : 'Lưu quyền tài khoản'}
+      </button>
+    </form>
   );
 }
 
