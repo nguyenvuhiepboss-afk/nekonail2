@@ -60,10 +60,12 @@ function fixture(interruptAfterStore) {
   };
   let loseStoredImageResponse = interruptAfterStore;
   let disconnectBeforeSecondImage = !interruptAfterStore;
+  const secondUploadStarted = Promise.withResolvers();
   let loseAppointmentResponse = true;
   const writes = [];
   const uploadResults = [];
   const stored = new Map();
+  const imageOrder = sqlite.prepare('SELECT sort_order FROM bill_images WHERE id = ?');
   const images = {
     async head(id) {
       return stored.get(id) ?? null;
@@ -76,7 +78,7 @@ function fixture(interruptAfterStore) {
       if (stored.has(id)) return null;
       const value = { ...metadata, size: bytes.byteLength, bytes };
       stored.set(id, value);
-      if (stored.size === 2 && loseStoredImageResponse) {
+      if (loseStoredImageResponse && imageOrder.get(metadata.imageId).sort_order === 1) {
         loseStoredImageResponse = false;
         throw new Error('Test interruption after storing the second image');
       }
@@ -94,13 +96,16 @@ function fixture(interruptAfterStore) {
       const path = new URL(input.url()).pathname;
       if (method !== 'GET')
         writes.push({ path, key: headers.get('idempotency-key'), body });
-      if (
-        method === 'PUT' &&
-        stored.size === 1 &&
-        disconnectBeforeSecondImage
-      ) {
-        disconnectBeforeSecondImage = false;
-        return route.abort('internetdisconnected');
+      if (method === 'PUT' && path.includes('/images/')) {
+        const { sort_order: order } = imageOrder.get(path.split('/').at(-1));
+        if (order === 0) await secondUploadStarted.promise;
+        if (order === 1) {
+          secondUploadStarted.resolve();
+          if (disconnectBeforeSecondImage) {
+            disconnectBeforeSecondImage = false;
+            return route.abort('internetdisconnected');
+          }
+        }
       }
       const response = await handleAdminRequest(
         request,
@@ -220,7 +225,7 @@ try {
       await create.getByLabel('Ảnh trong bill').setInputFiles(photos);
       await create.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
 
-      await sheet(page).getByText('Ảnh 2 chưa tải xong').waitFor();
+      await sheet(page).getByText('Ảnh 2 chưa tải xong').waitFor({ timeout: 10000 });
       assert.equal(
         await sheet(page)
           .getByRole('button', { name: 'Duyệt bill', exact: true })

@@ -91,11 +91,12 @@ export async function handleBillImage(
   assertBillImage(bytes, mime);
   const hash = await digest(bytes);
 
+  let createdReservation = false;
   if (!savedId && image.state !== 'ready' && image.billStatus === 'pending') {
     // The column comes from the configured provider. Bytes always use the winning D1 reservation.
     const reservation = store.reserve ? await store.reserve(requestId) : crypto.randomUUID();
     const columns = folder === null ? 'preview_object_id' : 'drive_file_id';
-    await db.prepare(`
+    const claimed = await db.prepare(`
       UPDATE bill_images SET ${columns} = ?, drive_folder_id = ?, upload_digest = ?, upload_request_key = ?,
         mime_type = ?, size_bytes = ?, state = 'uploading'
       WHERE id = ? AND bill_id = ? AND preview_object_id IS NULL AND drive_file_id IS NULL AND state <> 'ready'
@@ -103,6 +104,7 @@ export async function handleBillImage(
         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)
       RETURNING id
     `).bind(reservation, folder, hash, key, mime, bytes.byteLength, imageId, billId, billId, actor).first();
+    createdReservation = claimed !== null;
     image = await repository.findBillImage(billId, imageId, actor, true);
   }
   const id = objectId(image);
@@ -114,7 +116,9 @@ export async function handleBillImage(
   const column = folder === null ? 'preview_object_id' : 'drive_file_id';
   const expected = { billId, imageId, digest: hash, mime, size: bytes.byteLength };
   try {
-    const stored = await store.head(id, requestId) ?? await store.put(id, bytes, expected, requestId) ?? await store.head(id, requestId);
+    // A fresh reservation can upload directly. An upload conflict still needs a lookup.
+    const existing = createdReservation ? null : await store.head(id, requestId);
+    const stored = existing ?? await store.put(id, bytes, expected, requestId) ?? await store.head(id, requestId);
     if (!stored || !sameImage(stored, expected)) storeMismatch();
   } catch (error) {
     await db.prepare(`UPDATE bill_images SET state = 'failed'

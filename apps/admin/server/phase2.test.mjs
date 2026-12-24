@@ -160,7 +160,14 @@ test('a lost response after storing the second image can be reconciled on retry'
   const { api, sqlite, images } = setup(t);
   const { data: created } = await api('/bills', 'POST', { ...bill, uploadKeys: ['take1', 'take2'] }, 'new-photos');
   const [first, second] = created.images.map(({ id }) => '/bills/' + created.id + '/images/' + id);
+  const head = images.head;
+  let lookups = 0;
+  images.head = async (id) => {
+    lookups += 1;
+    return head(id);
+  };
   assert.equal((await api(first, 'PUT', photo, 'take1')).status, 200);
+  assert.equal(lookups, 0, 'a fresh reservation uploads without a storage lookup');
   assert.equal((await api('/bills/' + created.id + '/approve', 'POST', {}, 'approve')).error.code, 'BILL_IMAGES_NOT_READY');
   const put = images.put;
   images.put = async (...args) => {
@@ -172,6 +179,7 @@ test('a lost response after storing the second image can be reconciled on retry'
   images.put = put;
   assert.equal((await api(second, 'PUT', photo, 'take2')).error.code, 'KEY_REUSED');
   assert.equal((await api(second, 'PUT', secondPhoto, 'take2')).status, 200);
+  assert.equal(lookups, 1, 'a retry checks whether the original upload already reached storage');
   assert.equal((await api('/bills/' + created.id + '/approve', 'POST', {}, 'approve')).status, 200);
   const viewed = await api(second);
   assert.equal(viewed.headers.get('Cache-Control'), 'private, no-store');
