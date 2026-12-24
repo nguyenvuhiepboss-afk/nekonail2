@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Sơ đồ 3 cách xếp lịch làm nail cưới theo ngày chụp và ngày lễ">
+  <title>Ba cách xếp lịch làm nail cưới</title>
+  <rect x="0" y="0" width="1200" height="630" fill="#F5EDE4"/>
+  <rect x="40" y="40" width="1120" height="550" rx="24" fill="#FBF5EF" stroke="#C9B6A8" stroke-width="2"/>
+  <text x="80" y="110" fill="#702F3D" font-family="Georgia, serif" font-size="36" font-weight="700">Ba cách xếp lịch làm nail cưới</text>
+  <text x="80" y="148" fill="#66554E" font-family="sans-serif" font-size="20">Neko Nail · Minh họa chọn mốc hẹn theo ngày chụp và ngày lễ</text>
+
+  <text x="80" y="248" fill="#30221F" font-family="sans-serif" font-size="24" font-weight="700">Cách 1 · Dùng chung 1 bộ</text>
+  <line x1="420" y1="240" x2="1080" y2="240" stroke="#967E70" stroke-width="4"/>
+  <circle cx="480" cy="240" r="18" fill="#702F3D"/>
+  <text x="480" y="286" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Làm móng</text>
+  <circle cx="750" cy="240" r="18" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="750" y="286" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Ngày chụp</text>
+  <circle cx="1020" cy="240" r="18" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="1020" y="286" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Ngày lễ</text>
+
+  <text x="80" y="378" fill="#30221F" font-family="sans-serif" font-size="24" font-weight="700">Cách 2 · Ưu tiên sát lễ</text>
+  <line x1="420" y1="370" x2="1080" y2="370" stroke="#967E70" stroke-width="4"/>
+  <circle cx="480" cy="370" r="18" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="480" y="416" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Ngày chụp</text>
+  <circle cx="750" cy="370" r="18" fill="#702F3D"/>
+  <text x="750" y="416" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Làm móng</text>
+  <circle cx="1020" cy="370" r="18" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="1020" y="416" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="20">Ngày lễ</text>
+
+  <text x="80" y="508" fill="#30221F" font-family="sans-serif" font-size="24" font-weight="700">Cách 3 · Chỉnh giữa 2 mốc</text>
+  <line x1="420" y1="500" x2="1080" y2="500" stroke="#967E70" stroke-width="4"/>
+  <circle cx="470" cy="500" r="16" fill="#702F3D"/>
+  <text x="470" y="544" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="18">Làm móng</text>
+  <circle cx="670" cy="500" r="16" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="670" y="544" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="18">Ngày chụp</text>
+  <circle cx="870" cy="500" r="16" fill="#702F3D"/>
+  <text x="870" y="544" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="18">Cân nhắc chỉnh</text>
+  <circle cx="1050" cy="500" r="16" fill="#C9B6A8" stroke="#30221F" stroke-width="3"/>
+  <text x="1050" y="544" text-anchor="middle" fill="#30221F" font-family="sans-serif" font-size="18">Ngày lễ</text>
+</svg>
