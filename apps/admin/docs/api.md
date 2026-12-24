@@ -9,9 +9,9 @@ React → /api cùng nguồn → kiểm tra phiên và quyền → D1. Ảnh đi
 JSON camelCase. Id là chuỗi bất biến, date là YYYY-MM-DD tại Asia/Ho_Chi_Minh, time là HH:mm, At là ISO UTC do máy chủ cấp. Vnd là số nguyên đồng, không gửi chuỗi đã định dạng. Bp là số nguyên 0-10000 bước 50. Dấu ? chỉ trường có thể bỏ khi gửi. Mọi bản ghi có id.
 
 - User gồm fullName, email (chuỗi), role (admin|staff), isActive (boolean).
-- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0, bỏ khoảng trắng, duy nhất theo số. Nếu khác tên trả 409 CUSTOMER_CONFIRM với customerId cho Admin xác nhận, gửi lại với customerId và khóa mới, giữ tên cũ.
+- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0 và bỏ khoảng trắng để dùng chung một hồ sơ theo số. Tên hồ sơ lấy từ lượt ghi lịch thành công gần nhất. Nếu gửi customerId thì ID đó phải khớp với số điện thoại.
 - Appointment gồm customerId, appointmentDate, appointmentTime, source (ads|organic|walk_in tương ứng Quảng cáo|Tự nhiên|Vãng lai), depositVnd (>=0), status (active|cancelled), billId và staffId (đều null nếu chưa có bill hiệu lực). Hai ID cuối suy từ bill, không ghi vào lịch.
-- Bill gồm billCode (chuỗi do DB cấp), appointmentId, staffId (User.id), businessDate, totalAmountVnd (>0), paymentMethod (bank_transfer|cash), status (pending|approved|cancelled), createdAt, approvedAt và approvedBy (null trước duyệt), images (Image[]). Khách lấy qua lịch. Danh sách lịch và bill kèm customer {id,fullName,phoneRaw} và staffName (chuỗi hoặc null).
+- Bill gồm billCode (chuỗi do DB cấp), appointmentId, staffId (User.id), businessDate, totalAmountVnd (>0), paymentMethod (bank_transfer|cash), status (pending|approved|cancelled), createdAt, approvedAt và approvedBy (null trước duyệt), images (Image[]). Danh sách lịch và bill kèm customer {id,fullName,phoneRaw} và staffName (chuỗi hoặc null). customer.fullName là tên đã lưu ở lượt đặt lịch, kể cả sau khi hồ sơ đổi tên.
 - Image gồm billId, uploadKey (chuỗi duy nhất), sortOrder (số nguyên từ 0), state (uploading|ready|failed). Không trả thông tin kho lưu trữ.
 
 ## Đường dẫn sau /api

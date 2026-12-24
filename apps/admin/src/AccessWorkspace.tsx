@@ -4,13 +4,14 @@ import App, { Brand } from './App';
 import {
   ApiError,
   getAdmin,
+  getFirstAppointmentPage,
   getStaff,
   getWorkspace,
   revokeAdminSession,
   type StaffMember,
   type WorkspaceData,
 } from './adminApi';
-import type { User } from './model';
+import type { AppointmentRow, User } from './model';
 import { localDay } from './model';
 import { useAdminActions } from './useAdminActions';
 
@@ -22,6 +23,7 @@ type Status =
       data: WorkspaceData;
       staff?: StaffMember[];
       signal: AbortSignal;
+      complete: boolean;
       refreshState?: 'loading' | 'failed';
     }
   | { kind: 'error'; error: unknown };
@@ -53,7 +55,7 @@ export default function AccessWorkspace() {
       if (revision === refreshRequest.current) {
         setStatus((current) =>
           current.kind === 'ready'
-            ? { ...current, data, staff, refreshState: undefined }
+            ? { ...current, data, staff, complete: true, refreshState: undefined }
             : current,
         );
       }
@@ -91,25 +93,46 @@ export default function AccessWorkspace() {
       currentUser.current = undefined;
       const { signal } = controller;
       setStatus({ kind: 'loading' });
+      const revision = ++refreshRequest.current;
       void (async () => {
         try {
           const user = await getAdmin(signal);
-          const staff = await getStaff(signal).catch((error: unknown) => {
-            // Phase two is enabled only on the synthetic preview.
-            if (error instanceof ApiError && [404, 405].includes(error.status))
-              return undefined;
-            throw error;
-          });
+          const [staff, firstAppointments] = await Promise.all([
+            getStaff(signal).catch((error: unknown) => {
+              if (error instanceof ApiError && [404, 405].includes(error.status))
+                return undefined;
+              throw error;
+            }),
+            getFirstAppointmentPage(signal),
+          ]);
           if (signal.aborted) return;
           phase2.current = staff !== undefined;
-          const data = await getWorkspace(signal, phase2.current);
-          if (!signal.aborted) {
+          function open(data: WorkspaceData, complete: boolean) {
+            if (signal.aborted || revision !== refreshRequest.current) return;
             currentUser.current = user.id;
             hasOpened.current = true;
-            setStatus({ kind: 'ready', user, data, staff, signal });
+            setStatus({
+              kind: 'ready', user, data, staff, signal, complete,
+              refreshState: complete ? undefined : 'loading',
+            });
           }
+          if (staff) {
+            open({
+              appointments: [...firstAppointments.items].reverse(),
+              bills: [],
+              customers: [],
+            }, false);
+          }
+          const data = await getWorkspace(signal, phase2.current, firstAppointments);
+          open(data, true);
         } catch (error) {
-          if (signal.aborted) return;
+          if (signal.aborted || revision !== refreshRequest.current) return;
+          if (currentUser.current && !(error instanceof ApiError && [401, 403].includes(error.status))) {
+            setStatus((current) =>
+              current.kind === 'ready' ? { ...current, refreshState: 'failed' } : current,
+            );
+            return;
+          }
           controller.abort();
           setStatus({ kind: 'error', error });
         }
@@ -166,6 +189,21 @@ export default function AccessWorkspace() {
     );
   }
 
+  function showSavedAppointment(row: AppointmentRow, signal: AbortSignal) {
+    setStatus((current) => {
+      if (current.kind !== 'ready' || current.signal !== signal || signal.aborted) return current;
+      const appointments = current.data.appointments
+        .filter((appointment) => appointment.id !== row.id)
+        .concat(row)
+        .sort((a, b) =>
+          a.appointmentDate.localeCompare(b.appointmentDate) ||
+          a.appointmentTime.localeCompare(b.appointmentTime) ||
+          a.id.localeCompare(b.id),
+        );
+      return { ...current, data: { ...current.data, appointments } };
+    });
+  }
+
   useEffect(() => {
     if (status.kind === 'error' || status.kind === 'logoutFailed') {
       sessionHeading.current?.focus();
@@ -181,6 +219,7 @@ export default function AccessWorkspace() {
         revoke={revoke}
         refresh={refresh}
         retryRefresh={retryRefresh}
+        showSavedAppointment={showSavedAppointment}
       />
     );
   }
@@ -259,14 +298,21 @@ function ReadyWorkspace({
   revoke,
   refresh,
   retryRefresh,
+  showSavedAppointment,
 }: {
   status: Extract<Status, { kind: 'ready' }>;
   logout: () => void;
   revoke: (error: ApiError) => void;
   refresh: () => Promise<WorkspaceData | undefined>;
   retryRefresh: () => void;
+  showSavedAppointment: (row: AppointmentRow, signal: AbortSignal) => void;
 }) {
-  const actions = useAdminActions({ signal: status.signal, refresh, revoke });
+  const actions = useAdminActions({
+    signal: status.signal,
+    refresh,
+    revoke,
+    showSavedAppointment: (row) => showSavedAppointment(row, status.signal),
+  });
   useEffect(() => {
     const date = status.data.today?.date;
     if (!date) return;
@@ -285,6 +331,7 @@ function ReadyWorkspace({
       data={status.data}
       session={{ user: status.user, logout, revoke, signal: status.signal }}
       live={status.staff && { actions, staff: status.staff }}
+      workspaceReady={status.complete}
       refreshState={status.refreshState}
       retryRefresh={retryRefresh}
     />

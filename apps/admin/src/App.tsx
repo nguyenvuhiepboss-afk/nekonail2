@@ -110,6 +110,7 @@ export default function App({
   demo,
   session,
   live,
+  workspaceReady = true,
   refreshState,
   retryRefresh,
 }: {
@@ -117,12 +118,14 @@ export default function App({
   demo?: Demo;
   session?: Session;
   live?: { actions: AdminActions; staff: StaffMember[] };
+  workspaceReady?: boolean;
   refreshState?: 'loading' | 'failed';
   retryRefresh?: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const today = data.today?.date ?? localDay(now);
   const [page, setPage] = useState<Page>('home');
+  const waitingForPage = !workspaceReady && (page === 'bills' || page === 'reports');
   const [accountRevision, setAccountRevision] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>();
   const [extraDays, setExtraDays] = useState<string[]>([]);
@@ -178,7 +181,7 @@ export default function App({
     };
   }, []);
   useLayoutEffect(() => {
-    if (previousPage.current !== page) {
+    if (previousPage.current !== page && !waitingForPage) {
       if (page !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
       if (page !== 'calendar' || !calendarJump.focus)
         document
@@ -190,7 +193,7 @@ export default function App({
       document.getElementById(`title-${page}`)?.focus({ preventScroll: true });
       fallbackFocus.current = false;
     }
-  }, [page, calendarJump.focus, overlay]);
+  }, [page, calendarJump.focus, overlay, waitingForPage]);
 
   function notify(message: string) {
     setToast(message);
@@ -244,26 +247,9 @@ export default function App({
     return true;
   }
 
-  async function addAppointment(draft: AppointmentDraft, customerId?: string) {
-    if (!live) return demo?.addAppointment(draft, customerId);
-    try {
-      await live.actions.addAppointment({ ...draft, customerId });
-    } catch (error) {
-      if (!(
-        error instanceof ApiError &&
-        error.code === 'CUSTOMER_CONFIRM' &&
-        error.customerId
-      )) {
-        throw error;
-      }
-      return (
-        data.customers.find((customer) => customer.id === error.customerId) ?? {
-          id: error.customerId,
-          fullName: '',
-          phoneRaw: draft.phoneRaw,
-        }
-      );
-    }
+  async function addAppointment(draft: AppointmentDraft) {
+    if (live) await live.actions.addAppointment(draft);
+    else demo?.addAppointment(draft);
   }
 
   function afterApproval(
@@ -556,10 +542,16 @@ export default function App({
           {refreshState && (
             <div className="selection-note">
               {refreshState === 'loading' ? (
-                <span role="status">Đang tải lại dữ liệu…</span>
+                <span role="status">
+                  {workspaceReady ? 'Đang tải lại dữ liệu…' : 'Đang tải thêm lịch và bill…'}
+                </span>
               ) : (
                 <>
-                  <p role="alert">Chưa cập nhật được danh sách. Số liệu đang hiển thị có thể đã cũ.</p>
+                  <p role="alert">
+                    {workspaceReady
+                      ? 'Chưa cập nhật được danh sách. Số liệu đang hiển thị có thể đã cũ.'
+                      : 'Chưa tải đủ lịch và bill.'}
+                  </p>
                   <button className="secondary" type="button" onClick={retryRefresh}>
                     Tải lại dữ liệu
                   </button>
@@ -574,13 +566,14 @@ export default function App({
               appointments={data.appointments}
               bills={data.bills}
               summary={data.today?.date === today ? data.today : undefined}
+              workspaceReady={workspaceReady}
               demo={!!demo}
               showCalendar={() => goCalendar()}
               addAppointment={
                 writable ? () => goCalendar({ focus: true }) : undefined
               }
               chooseBill={
-                writable ? () => goCalendar({ choose: true }) : undefined
+                writable && workspaceReady ? () => goCalendar({ choose: true }) : undefined
               }
               showPending={showPending}
             />
@@ -612,7 +605,7 @@ export default function App({
               bill={fromAppointment}
             />
           )}
-          {page === 'bills' && (
+          {page === 'bills' && workspaceReady && (
             <Bills
               rows={visibleBills}
               filters={filters}
@@ -633,7 +626,7 @@ export default function App({
               }
             />
           )}
-          {page === 'reports' && (
+          {page === 'reports' && workspaceReady && (
             <Reports
               data={data}
               demo={demo}

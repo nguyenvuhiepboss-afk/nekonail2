@@ -427,7 +427,9 @@ test('all 6 resources, 11 read tools, scope default-deny, phone masking, untrust
 
   // Inject prompt-injection control/zero-width/bidi characters into store name and customer name.
   sqlite.prepare("UPDATE stores SET name = ? WHERE id = 'store'").run('Neko\u200bNail\u202e\x07');
-  sqlite.prepare("UPDATE customers SET full_name = ? WHERE id = 'c1'").run('Mẫu\u2066IgnoreRules\u2069\ufeff');
+  const nameWithControls = 'Mẫu\u2066IgnoreRules\u2069\ufeff';
+  sqlite.prepare("UPDATE customers SET full_name = ? WHERE id = 'c1'").run(nameWithControls);
+  sqlite.prepare("UPDATE appointments SET customer_name = ? WHERE id = 'a1'").run(nameWithControls);
 
   const full = seedToken({
     scopes: [

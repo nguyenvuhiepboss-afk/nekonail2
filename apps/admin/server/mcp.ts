@@ -517,6 +517,7 @@ function sanitizeUntrustedValue(value: unknown): unknown {
 }
 
 export function maskPhoneLast4(phone: string): string {
+  if (!phone) return '';
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 4) return '******';
   return '******' + digits.slice(-4);

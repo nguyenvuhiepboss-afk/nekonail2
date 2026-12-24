@@ -32,16 +32,62 @@ test('repeated appointment creation uses the same customer and one audit event',
   assert.equal(sqlite.prepare('SELECT count(*) n FROM audit_log WHERE entity_id = ?').get(id).n, 1);
 });
 
-test('a conflicting name needs explicit customer confirmation and preserves the saved name', async (t) => {
+test('a shared phone keeps both appointment names and uses the last saved name on one customer profile', async (t) => {
   const { api } = setup(t);
-  const payload = { ...booking, fullName: 'Tên khác' };
-  const conflict = await api('/appointments', 'POST', payload, 'customer-check');
-  assert.equal(conflict.status, 409);
-  assert.equal(conflict.error.code, 'CUSTOMER_CONFIRM');
-  assert.equal(conflict.error.customerId, 'c1');
-  const confirmed = await api('/appointments', 'POST', { ...payload, customerId: 'c1' }, 'customer-confirm');
-  assert.equal(confirmed.status, 201);
-  assert.equal(confirmed.data.customer.fullName, 'Mẫu');
+  const first = await api('/appointments', 'POST', booking, 'first-name');
+  assert.equal(first.status, 201);
+  const next = await api('/appointments', 'POST', {
+    ...booking, fullName: 'Tên khác', phoneRaw: '0000000001', appointmentTime: '09:00',
+  }, 'new-name');
+  assert.equal(next.status, 201);
+  assert.equal(next.data.customerId, first.data.customerId);
+  assert.notEqual(next.data.id, first.data.id);
+  assert.equal(next.data.customer.fullName, 'Tên khác');
+  const wrongCustomer = await api('/appointments', 'POST', {
+    ...booking, fullName: 'Sai hồ sơ', customerId: 'c2',
+  }, 'wrong-customer');
+  assert.equal(wrongCustomer.status, 422);
+  assert.equal((await api('/appointments', 'POST', booking, 'first-name')).data.customer.fullName, 'Mẫu');
+  assert.equal((await api('/appointments?q=' + encodeURIComponent('TÊN KHÁC'))).data.items[0].id, next.data.id);
+  assert.ok((await api('/appointments?q=' + encodeURIComponent('Mẫu'))).data.items.some((row) => row.id === first.data.id));
+  const profiles = await api('/customers?q=0000000001');
+  assert.deepEqual(profiles.data.items.map(({ id, fullName }) => [id, fullName]), [['c1', 'Tên khác']]);
+  const history = await api('/customers/c1');
+  assert.equal(history.data.customer.fullName, 'Tên khác');
+  assert.equal(history.data.appointments.find(({ id }) => id === first.data.id).customer.fullName, 'Mẫu');
+  assert.equal(history.data.appointments.find(({ id }) => id === next.data.id).customer.fullName, 'Tên khác');
+  assert.equal(history.data.bills.find(({ id }) => id === 'b1').customer.fullName, 'Mẫu');
+});
+
+test('appointments without a phone have distinct customer histories and can be billed', async (t) => {
+  const { api, sqlite } = setup(t);
+  const { phoneRaw, ...withoutPhone } = booking;
+  const first = await api('/appointments', 'POST', withoutPhone, 'no-phone-first');
+  assert.equal(first.status, 201);
+  const next = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: '' }, 'no-phone-next');
+  assert.equal(next.status, 201);
+  assert.notEqual(first.data.customerId, next.data.customerId);
+  assert.equal(first.data.customer.phoneRaw, '');
+  assert.equal(next.data.customer.phoneRaw, '');
+  const retry = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: '  ' }, 'no-phone-first');
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.id, first.data.id);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM customers WHERE phone_normalized IS NULL').get().n, 2);
+
+  const found = await api('/appointments?q=' + encodeURIComponent(booking.fullName));
+  assert.ok(found.data.items.some(({ id }) => id === first.data.id));
+  const createdBill = await api('/bills', 'POST', { ...bill, appointmentId: first.data.id }, 'no-phone-bill');
+  assert.equal(createdBill.status, 201);
+  assert.equal(createdBill.data.customer.phoneRaw, '');
+  const history = await api('/customers/' + first.data.customerId);
+  assert.equal(history.data.customer.phoneNormalized, '');
+  assert.deepEqual(history.data.appointments.map(({ id }) => id), [first.data.id]);
+  assert.deepEqual(history.data.bills.map(({ id }) => id), [createdBill.data.id]);
+
+  const invalidPhone = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: 'abc' }, 'no-phone-invalid');
+  assert.equal(invalidPhone.status, 422);
+  const wrongCustomer = await api('/appointments', 'POST', { ...withoutPhone, customerId: 'c1' }, 'no-phone-customer');
+  assert.equal(wrongCustomer.status, 422);
 });
 
 test('invalid dates, values and oversized requests are rejected before insert', async (t) => {
@@ -146,6 +192,8 @@ test('failed audit rolls back the appointment, customer and idempotency key toge
   assert.equal((await api('/appointments', 'POST', payload, 'atomic')).status, 503);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM customers WHERE phone_normalized = '0000000003'").get().n, 0);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM mutation_keys WHERE request_key = 'atomic'").get().n, 0);
+  assert.equal((await api('/appointments', 'POST', { ...booking, fullName: 'Tên chưa lưu' }, 'rename')).status, 503);
+  assert.equal(sqlite.prepare("SELECT full_name FROM customers WHERE id = 'c1'").get().full_name, 'Mẫu');
   sqlite.exec('DROP TRIGGER fail_test_audit');
   assert.equal((await api('/appointments', 'POST', payload, 'atomic')).status, 201);
 });

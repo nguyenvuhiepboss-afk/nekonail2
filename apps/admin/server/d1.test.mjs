@@ -5,6 +5,8 @@ import test from 'node:test';
 
 const migration = new URL('../migrations/0001_admin_foundation.sql', import.meta.url);
 const phase2Migration = new URL('../migrations/0002_admin_workflows.sql', import.meta.url);
+const appointmentNamesMigration = new URL('../migrations/0007_appointment_customer_names.sql', import.meta.url);
+const optionalPhoneMigration = new URL('../migrations/0009_optional_customer_phone.sql', import.meta.url);
 const fixture = new URL('../fixtures/admin-demo.sql', import.meta.url);
 
 function openDatabase(t) {
@@ -13,6 +15,7 @@ function openDatabase(t) {
   database.exec(readFileSync(migration, 'utf8'));
   database.exec(readFileSync(fixture, 'utf8'));
   database.exec(readFileSync(phase2Migration, 'utf8'));
+  database.exec(readFileSync(appointmentNamesMigration, 'utf8'));
   return database;
 }
 
@@ -43,6 +46,40 @@ test('migration and fixture preserve foreign keys and can be seeded twice', (t) 
   assert.equal(database.prepare('SELECT COUNT(*) AS count FROM bill_images').get().count, 2);
   assert.throws(() => database.exec("UPDATE appointments SET customer_id = 'missing' WHERE id = 'a4'"),
     /FOREIGN KEY/);
+});
+
+test('optional phone migration preserves customer data and links in a populated database', (t) => {
+  const database = openDatabase(t);
+  const tables = ['customers', 'appointments', 'bills', 'bill_images'];
+  const snapshot = () => tables.map((table) => database.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+  const before = snapshot();
+  database.exec('BEGIN');
+  database.exec(readFileSync(optionalPhoneMigration, 'utf8'));
+  database.exec('COMMIT');
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(), []);
+
+  database.exec(`
+    INSERT INTO customers (id, full_name, name_search, phone_raw) VALUES ('no-phone', 'Mẫu', 'mẫu', '');
+    INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, created_by)
+      VALUES ('after-migration', 'no-phone', '2026-12-20', '12:00', 'organic', 'u0');
+  `);
+  assert.equal(database.prepare("SELECT customer_name FROM appointments WHERE id = 'after-migration'").get().customer_name, 'Mẫu');
+});
+
+test('existing appointments and inserts by older clients retain the names captured in D1', async (t) => {
+  const { AdminRepository } = await import('./d1.ts');
+  const database = openDatabase(t);
+  const repository = new AdminRepository(binding(database));
+  database.exec(`
+    UPDATE customers SET full_name = 'Tên lần hai', name_search = 'tên lần hai' WHERE id = 'c1';
+    INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, created_by)
+      VALUES ('legacy-write', 'c1', '2026-12-20', '12:00', 'organic', 'u0');
+    UPDATE customers SET full_name = 'Tên lần ba', name_search = 'tên lần ba' WHERE id = 'c1';
+  `);
+  assert.equal((await repository.getAppointment('a1')).customer.fullName, 'Mẫu');
+  assert.equal((await repository.getAppointment('legacy-write')).customer.fullName, 'Tên lần hai');
+  assert.equal((await repository.listAppointments({ q: 'TÊN LẦN HAI' })).items[0].id, 'legacy-write');
 });
 
 test('only an active appointment without an effective bill can receive a new bill', (t) => {

@@ -381,7 +381,16 @@ export function demoData(now: Date) {
       effectiveFrom: yesterday,
     },
   ];
-  return { customers, users, appointments, bills, commissions };
+  return {
+    customers,
+    users,
+    appointments: appointments.map((appointment) => ({
+      ...appointment,
+      customerName: customers.find(({ id }) => id === appointment.customerId)!.fullName,
+    })),
+    bills,
+    commissions,
+  };
 }
 
 export function commissionAt(
