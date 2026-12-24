@@ -19,18 +19,44 @@ Send a reference image and a preferred visit time. The website does not confirm 
 ## Services
 
 The current public menu contains 17 items in four groups. Read the displayed HTML table for the exact VND prices and units: https://nekonail.vn/lam-nail-chua-boc/
+International service pages:
+- English: https://nekonail.vn/en/hanoi-nail-salon/
+- Korean: https://nekonail.vn/ko/hanoi-nail-salon/
+- Japanese: https://nekonail.vn/ja/hanoi-nail-salon/
+
 The final amount can depend on the design and materials. The service page is the source for current prices; do not quote a different price from this summary.
 
 ## Nail learning
 
 Overview: https://nekonail.vn/dao-tao-nail-ha-noi/
+International learning pages:
+- English: https://nekonail.vn/en/nail-classes/
+- Korean: https://nekonail.vn/ko/nail-classes/
+- Japanese: https://nekonail.vn/ja/nail-classes/
+
 The page introduces two paths, personal nail practice and a foundation for professional work, with three practice stages. Ask the studio through the three messaging channels to discuss your learning goals and class availability.
 
 ## Articles
 
-Only articles marked published appear publicly:
-- https://nekonail.vn/cam-nang/mot-bo-mong-mot-cau-chuyen/
+Only articles marked published appear publicly (19 articles synced from https://nekonail.vn/sitemap.xml on 2026-12-24):
+- https://nekonail.vn/cam-nang/ba-cau-hoi-truoc-khi-lam-nail/
+- https://nekonail.vn/cam-nang/di-lam-nail-cung-ban-ha-noi/
+- https://nekonail.vn/cam-nang/lam-nail-mat-bao-lau/
+- https://nekonail.vn/cam-nang/vi-sao-son-gel-nhanh-bong/
+- https://nekonail.vn/cam-nang/chon-tiem-nail-chua-boc-qua-anh/
+- https://nekonail.vn/cam-nang/dang-mong-tron-hay-vuong-bo/
+- https://nekonail.vn/cam-nang/doc-bao-gia-theo-anh-mau/
+- https://nekonail.vn/cam-nang/lan-dau-di-lam-nail/
+- https://nekonail.vn/cam-nang/mau-nail-di-lam-cong-so/
+- https://nekonail.vn/cam-nang/mau-nail-di-tiec-theo-vay/
+- https://nekonail.vn/cam-nang/mau-nail-mong-that-ngan/
+- https://nekonail.vn/cam-nang/mau-son-khac-anh/
+- https://nekonail.vn/cam-nang/nail-han-nhat-de-thuong/
+- https://nekonail.vn/cam-nang/quy-trinh-lam-nail-tai-tiem/
+- https://nekonail.vn/cam-nang/son-thach-trong-hay-che-phu/
+- https://nekonail.vn/cam-nang/thu-gon-hoa-tiet-mong-ngan/
 - https://nekonail.vn/cam-nang/hoc-nail-tu-so-0/
+- https://nekonail.vn/cam-nang/mot-bo-mong-mot-cau-chuyen/
 - https://nekonail.vn/cam-nang/son-gel-va-phu-gel/
 
 ## Agent access
@@ -39,4 +65,5 @@ Public read-only MCP: https://nekonail.vn/mcp
 Manifest: https://nekonail.vn/.well-known/mcp.json
 Catalog: https://nekonail.vn/.well-known/ai-catalog.json
 Sitemap: https://nekonail.vn/sitemap.xml
+Articles JSON: https://nekonail.vn/data/articles.json
 The MCP endpoint can return HTTP 429 with Retry-After when rate limited. Administrative changes require a bearer token and review. Do not claim that a message click or MCP response is a confirmed booking.
