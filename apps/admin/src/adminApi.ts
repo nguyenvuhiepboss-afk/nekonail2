@@ -222,7 +222,7 @@ export async function getStaff(signal: AbortSignal) {
 export type AppointmentChange = Partial<
   Pick<
     AppointmentDraft,
-    'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source'
+    'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source' | 'phoneRaw'
   >
 >;
 

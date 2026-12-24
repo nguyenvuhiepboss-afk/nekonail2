@@ -274,12 +274,14 @@ components:
         - required: [appointmentTime]
         - required: [source]
         - required: [depositVnd]
+        - required: [phoneRaw]
       properties:
         revision: *revision
         appointmentDate: *date
         appointmentTime: *time
         source: *source
         depositVnd: *money
+        phoneRaw: { type: string, maxLength: 32, description: 'Sửa số của lịch này. Gửi chuỗi rỗng để bỏ số.' }
     NewBill:
       type: object
       additionalProperties: false

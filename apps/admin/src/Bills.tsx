@@ -310,7 +310,7 @@ export function CreateBill({
             {appointment.appointmentTime}
           </small>
         </div>
-        <div className="form-grid">
+        <div className="form-grid bill-date-payment">
           <Field label="Ngày tạo">
             <input name="date" type="date" defaultValue={today} required />
           </Field>
