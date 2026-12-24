@@ -59,6 +59,37 @@ test('a shared phone keeps both appointment names and uses the last saved name o
   assert.equal(history.data.bills.find(({ id }) => id === 'b1').customer.fullName, 'Mẫu');
 });
 
+test('appointments without a phone have distinct customer histories and can be billed', async (t) => {
+  const { api, sqlite } = setup(t);
+  const { phoneRaw, ...withoutPhone } = booking;
+  const first = await api('/appointments', 'POST', withoutPhone, 'no-phone-first');
+  assert.equal(first.status, 201);
+  const next = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: '' }, 'no-phone-next');
+  assert.equal(next.status, 201);
+  assert.notEqual(first.data.customerId, next.data.customerId);
+  assert.equal(first.data.customer.phoneRaw, '');
+  assert.equal(next.data.customer.phoneRaw, '');
+  const retry = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: '  ' }, 'no-phone-first');
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.id, first.data.id);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM customers WHERE phone_normalized IS NULL').get().n, 2);
+
+  const found = await api('/appointments?q=' + encodeURIComponent(booking.fullName));
+  assert.ok(found.data.items.some(({ id }) => id === first.data.id));
+  const createdBill = await api('/bills', 'POST', { ...bill, appointmentId: first.data.id }, 'no-phone-bill');
+  assert.equal(createdBill.status, 201);
+  assert.equal(createdBill.data.customer.phoneRaw, '');
+  const history = await api('/customers/' + first.data.customerId);
+  assert.equal(history.data.customer.phoneNormalized, '');
+  assert.deepEqual(history.data.appointments.map(({ id }) => id), [first.data.id]);
+  assert.deepEqual(history.data.bills.map(({ id }) => id), [createdBill.data.id]);
+
+  const invalidPhone = await api('/appointments', 'POST', { ...withoutPhone, phoneRaw: 'abc' }, 'no-phone-invalid');
+  assert.equal(invalidPhone.status, 422);
+  const wrongCustomer = await api('/appointments', 'POST', { ...withoutPhone, customerId: 'c1' }, 'no-phone-customer');
+  assert.equal(wrongCustomer.status, 422);
+});
+
 test('invalid dates, values and oversized requests are rejected before insert', async (t) => {
   const { api, sqlite } = setup(t);
   assert.equal((await api('/appointments', 'POST', booking)).status, 422);

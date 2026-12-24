@@ -302,7 +302,8 @@ export function CreateBill({
         <div className="card pad">
           <strong>Khách từ lịch hẹn</strong>
           <div>
-            {appointment.customer.fullName} · {appointment.customer.phoneRaw}
+            {appointment.customer.fullName}
+            {appointment.customer.phoneRaw && ` · ${appointment.customer.phoneRaw}`}
           </div>
           <small>
             {displayDate(appointment.appointmentDate)} lúc{' '}

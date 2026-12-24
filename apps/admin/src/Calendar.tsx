@@ -373,7 +373,7 @@ function InlineAppointment({
     const phoneField = event.currentTarget.elements.namedItem(
       'phone',
     ) as HTMLInputElement;
-    if (!fullName || !/^0\d{9}$/.test(normalizePhone(phoneRaw))) {
+    if (!fullName || (phoneRaw && !/^0\d{9}$/.test(normalizePhone(phoneRaw)))) {
       const field = fullName ? phoneField : nameField;
       field.setCustomValidity(
         fullName
@@ -444,14 +444,13 @@ function InlineAppointment({
             />
           </label>
           <label>
-            <span className="sr-only">Số điện thoại</span>
+            <span className="sr-only">Số điện thoại (tùy chọn)</span>
             <input
               name="phone"
               type="tel"
               placeholder="SĐT"
               autoComplete="off"
               maxLength={20}
-              required
             />
           </label>
           <span aria-hidden="true" />

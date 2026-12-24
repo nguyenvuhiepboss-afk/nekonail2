@@ -1,4 +1,3 @@
-import { normalizePhone } from './d1.ts';
 import type { AdminDatabase, AdminRepository, Appointment } from './d1.ts';
 import { ApiProblem, idPattern, invalid, isDate, jsonBody, keyPattern, missing, requestKey } from './http.ts';
 import { handleBillImage } from './images.ts';
@@ -120,8 +119,9 @@ export async function handlePhase2(
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
   if (newAppointment) {
     const body = await jsonBody(request, ['fullName', 'phoneRaw', 'customerId', ...appointmentFields]);
-    const phoneRaw = string(body.phoneRaw, 'phoneRaw', 32);
-    if (!normalizePhone(phoneRaw)) invalid('phoneRaw');
+    const raw = body.phoneRaw;
+    const phoneRaw = raw === undefined || (typeof raw === 'string' && raw.length <= 32 && !raw.trim())
+      ? '' : string(raw, 'phoneRaw', 32);
     return mutations.createAppointment({
       fullName: string(body.fullName, 'fullName', 120), phoneRaw,
       customerId: body.customerId === undefined ? undefined : id(body.customerId, 'customerId'),

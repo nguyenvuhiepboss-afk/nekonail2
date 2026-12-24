@@ -80,8 +80,9 @@ export class AdminMutations {
 
   async createAppointment(input: NewAppointment) {
     const id = crypto.randomUUID();
+    const newCustomerId = crypto.randomUUID();
     const phone = normalizePhone(input.phoneRaw);
-    if (!phone) invalid('phoneRaw');
+    if (input.phoneRaw && !phone) invalid('phoneRaw');
     const name = normalizeName(input.fullName);
     const result = await this.execute('appointment.create', 'appointment', '', id, input, [
       `? IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id = ? AND phone_normalized = ?)`,
@@ -92,11 +93,13 @@ export class AdminMutations {
         ON CONFLICT(phone_normalized) DO UPDATE SET
           full_name = excluded.full_name, name_search = excluded.name_search, updated_at = ?
         WHERE customers.full_name <> excluded.full_name OR customers.name_search <> excluded.name_search`,
-      crypto.randomUUID(), input.fullName, name, input.phoneRaw, phone, attempt, this.clock.toISOString()],
+      newCustomerId, input.fullName, name, input.phoneRaw, phone, attempt, this.clock.toISOString()],
       // The insert trigger captures the profile name inside this same transaction.
       [`INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, created_by)
-        SELECT ?, id, ?, ?, ?, ?, ? FROM customers WHERE phone_normalized = ? AND ` + ownAttempt,
-      id, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd, this.actor, phone, attempt],
+        SELECT ?, coalesce((SELECT id FROM customers WHERE phone_normalized = ?), ?), ?, ?, ?, ?, ?
+        WHERE ` + ownAttempt,
+      id, phone, newCustomerId, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd,
+      this.actor, attempt],
     ]);
     if (result) return this.appointmentResult(result, 201);
     if (input.customerId !== undefined) invalid('customerId');

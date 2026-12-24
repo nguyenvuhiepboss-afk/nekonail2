@@ -71,9 +71,9 @@ export function useDemo() {
     const appointmentId = crypto.randomUUID();
     const newCustomerId = crypto.randomUUID();
     setData((current) => {
-      const existing = current.customers.find(
-        (customer) => customer.phoneNormalized === phoneNormalized,
-      );
+      const existing = phoneNormalized
+        ? current.customers.find((customer) => customer.phoneNormalized === phoneNormalized)
+        : undefined;
       const customer: Customer = {
         id: existing?.id ?? newCustomerId,
         fullName: draft.fullName,

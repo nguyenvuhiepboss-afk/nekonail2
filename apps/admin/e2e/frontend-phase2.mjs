@@ -391,6 +391,13 @@ try {
       await fillAppointment(page, newName, '+84 100 000 081');
       await row(page, newName).locator('summary').waitFor();
       await row(page, customer).locator('summary').getByText('15:20').waitFor();
+
+      const noPhoneName = `Khách chưa có số ${width}`;
+      await fillAppointment(page, noPhoneName, '');
+      const noPhoneRow = row(page, noPhoneName);
+      await noPhoneRow.locator('summary').waitFor();
+      assert.equal(await noPhoneRow.locator('.day-phone').textContent(), '');
+
       await nav(page, 'Báo cáo').tap();
       await page.getByRole('tab', { name: 'Khách hàng', exact: true }).tap();
       await page.getByRole('searchbox').fill('0100000081');
@@ -409,7 +416,7 @@ try {
         true,
       );
       console.log(
-        `PASS ${width}px: lịch, mất phản hồi, tải lại, 2 ảnh và 2 phiên duyệt`,
+        `PASS ${width}px: lịch có và không có SĐT, mất phản hồi, tải lại, 2 ảnh và 2 phiên duyệt`,
       );
     } finally {
       releaseBills();
