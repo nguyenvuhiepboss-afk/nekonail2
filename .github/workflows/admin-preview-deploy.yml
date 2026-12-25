@@ -58,7 +58,7 @@ jobs:
                 "binding": "DB",
                 "database_name": "nekonail-admin-preview",
                 "database_id": "9c545525-5f8a-4d6a-a7d4-4072e79e134e",
-                "migrations_dir": "migrations"
+                "migrations_dir": "${{ github.workspace }}/apps/admin/migrations"
               }
             ]
           }
