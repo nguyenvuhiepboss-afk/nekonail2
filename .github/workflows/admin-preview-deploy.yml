@@ -1,0 +1,57 @@
+name: Deploy Neko Nail Admin Preview
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/admin/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nekonail-admin-preview
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: be09132a60d74294677265efd21b39ca
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin/package-lock.json
+
+      - name: Build and test Admin
+        working-directory: apps/admin
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Deploy Admin Preview to Cloudflare Pages
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Add NEKO_ADMIN_CLOUDFLARE_TOKEN to GitHub Actions secrets}"
+          npx --yes wrangler@4.176.0 pages deploy dist \
+            --project-name=nekonail-admin \
+            --branch=preview \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-message="Deploy Admin Preview" | tee deploy.log
+          echo "Preview branch URL: https://preview.nekonail-admin.pages.dev" >> "$GITHUB_STEP_SUMMARY"
+          grep -Eo 'https://[a-z0-9-]+\.nekonail-admin\.pages\.dev' deploy.log | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
