@@ -439,7 +439,7 @@ export function CreateAccount({
         const draft = normalizeAccountDraft({
           fullName: String(fields.get('fullName') ?? ''),
           phoneRaw: String(fields.get('phoneRaw') ?? ''),
-          email: String(fields.get('email') ?? ''),
+          email: isAdmin ? String(fields.get('email') ?? '') : '',
           role,
         });
         if (!draft.fullName) {
@@ -491,19 +491,21 @@ export function CreateAccount({
           aria-describedby="create-account-hint"
         />
       </Field>
-      <Field label="Email đăng nhập" error={action.fieldErrors.email}>
-        <input
-          name="email"
-          type="email"
-          autoComplete="email"
-          maxLength={254}
-          disabled={action.busy}
-          placeholder={isAdmin ? 'ten@example.test' : 'Không bắt buộc'}
-          required={isAdmin}
-          aria-required={isAdmin}
-          aria-describedby="create-account-hint"
-        />
-      </Field>
+      {isAdmin && (
+        <Field label="Email đăng nhập" error={action.fieldErrors.email}>
+          <input
+            name="email"
+            type="email"
+            autoComplete="email"
+            maxLength={254}
+            disabled={action.busy}
+            placeholder="ten@example.test"
+            required
+            aria-required
+            aria-describedby="create-account-hint"
+          />
+        </Field>
+      )}
       <Field label="Vai trò" error={action.fieldErrors.role}>
         <select
           name="role"
@@ -532,7 +534,7 @@ export function CreateAccount({
         ? 'Tài khoản chỉ tồn tại trong phiên xem này.'
         : isAdmin
           ? 'Tài khoản quản trị bắt buộc có email hợp lệ.'
-          : 'Nhân viên chỉ cần tên và số điện thoại. Để trống email nếu không dùng.'}</p>
+          : 'Nhân viên chỉ cần tên và số điện thoại.'}</p>
       <button className="primary full" type="submit" disabled={action.busy}>
         {action.busy ? 'Đang lưu…' : demo ? 'Tạo tài khoản mẫu' : 'Tạo tài khoản'}
       </button>

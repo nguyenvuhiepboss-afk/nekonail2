@@ -126,7 +126,7 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Tạo tài khoản' });
     await dialog.waitFor();
     assert.equal(await dialog.getByLabel('Vai trò').inputValue(), 'staff');
-    assert.equal(await dialog.getByLabel('Email đăng nhập').inputValue(), '');
+    assert.equal(await dialog.getByLabel('Email đăng nhập').count(), 0);
 
     await dialog.getByLabel('Tên người dùng').fill('Nhân viên E2E Một');
     await dialog.getByLabel('Số điện thoại').fill('0901 234 567');

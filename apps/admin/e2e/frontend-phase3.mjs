@@ -156,7 +156,7 @@ try {
       const invitation = page.getByRole('dialog', { name: 'Tạo tài khoản' });
       await invitation.getByLabel('Tên người dùng').fill('Nhân viên thử');
       await invitation.getByLabel('Số điện thoại').fill('0901 234 567');
-      assert.equal(await invitation.getByLabel('Email đăng nhập').inputValue(), '');
+      assert.equal(await invitation.getByLabel('Email đăng nhập').count(), 0);
       await invitation.getByRole('button', { name: 'Tạo tài khoản', exact: true }).tap();
       await invitation.getByRole('alert').getByText(/Kiểm tra kết nối/).waitFor();
       await invitation.getByRole('button', { name: 'Tạo tài khoản', exact: true }).tap();
