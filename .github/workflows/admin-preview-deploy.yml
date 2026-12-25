@@ -40,7 +40,32 @@ jobs:
           npm ci
           npm run build
           npm test
-
+      - name: Apply D1 Preview migrations
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+          CI: "true"
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Add NEKO_ADMIN_CLOUDFLARE_TOKEN to GitHub Actions secrets}"
+          cat > "$RUNNER_TEMP/wrangler-preview.json" <<'EOF'
+          {
+            "name": "nekonail-admin",
+            "compatibility_date": "2026-12-19",
+            "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+            "d1_databases": [
+              {
+                "binding": "DB",
+                "database_name": "nekonail-admin-preview",
+                "database_id": "9c545525-5f8a-4d6a-a7d4-4072e79e134e",
+                "migrations_dir": "migrations"
+              }
+            ]
+          }
+          EOF
+          npx --yes wrangler@4.176.0 d1 migrations apply nekonail-admin-preview \
+            --remote \
+            --config "$RUNNER_TEMP/wrangler-preview.json"
       - name: Deploy Admin Preview to Cloudflare Pages
         working-directory: apps/admin
         env:
