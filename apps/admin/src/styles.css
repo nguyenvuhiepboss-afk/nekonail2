@@ -2117,26 +2117,9 @@ dialog.modal:not([open]) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.bottom-nav.nav-four {
-  grid-template-columns: repeat(4, 1fr);
-}
 .topline-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.topline-logout {
-  min-height: 38px;
-  padding: 6px 10px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.sidebar-logout {
-  margin-top: 10px;
-}
-@media (min-width: 800px) {
-  .topline-logout {
-    display: none;
-  }
 }

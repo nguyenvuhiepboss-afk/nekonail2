@@ -28,7 +28,7 @@ import {
   type User,
 } from './model';
 import Reports, { CustomerHistory } from './Reports';
-import Settings, { CreateAccount, PasswordForm } from './Settings';
+import Settings, { CreateAccount } from './Settings';
 import { Dialog } from './ui';
 import type { Demo } from './useDemo';
 import type { AdminActions } from './useAdminActions';
@@ -53,8 +53,7 @@ type Overlay =
       queue: string[];
       retryPhotos?: ReadonlyMap<string, Blob>;
     }
-  | { type: 'account' }
-  | { type: 'password' };
+  | { type: 'account' };
 
 function Nav({
   current,
@@ -67,9 +66,7 @@ function Nav({
   items: readonly (typeof pages)[number][];
   navigate: (id: Page) => void;
 }) {
-  const navClass = desktop
-    ? 'side-nav'
-    : `bottom-nav${items.length === 4 ? ' nav-four' : ''}`;
+  const navClass = desktop ? 'side-nav' : 'bottom-nav';
   return (
     <nav
       className={navClass}
@@ -132,13 +129,13 @@ export default function App({
   const [now, setNow] = useState(() => new Date());
   const today = data.today?.date ?? localDay(now);
   const isStaff = session?.user.role === 'staff';
-  const navPages = isStaff ? pages.filter((item) => item.id !== 'settings') : pages;
+  const navPages = pages;
   const maxStaffDay = addDays(today, 1);
   const visibleAppointments = isStaff
     ? data.appointments.filter((row) => row.appointmentDate <= maxStaffDay)
     : data.appointments;
   const [page, setPage] = useState<Page>('home');
-  const activePage: Page = isStaff && page === 'settings' ? 'home' : page;
+  const activePage: Page = page;
   const waitingForPage = !workspaceReady && (activePage === 'bills' || activePage === 'reports');
   const [accountRevision, setAccountRevision] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>();
@@ -174,6 +171,7 @@ export default function App({
     demo?.users.filter((user) => user.role === 'staff' && user.isActive) ??
     [];
   const writable = !!(demo || live);
+  const canManage = writable && !isStaff;
   const billUsers = new Map<string, string>();
   for (const user of staff) {
     billUsers.set(user.id, user.fullName);
@@ -377,16 +375,8 @@ export default function App({
 
   function renderOverlay() {
     if (!overlay) return null;
-    if (overlay.type === 'password') {
-      if (!session) return null;
-      return (
-        <Dialog title="Đổi mật khẩu" onClose={close}>
-          <PasswordForm session={session} />
-        </Dialog>
-      );
-    }
     if (overlay.type === 'account') {
-      if (!demo && !live) return null;
+      if (!canManage) return null;
       return (
         <Dialog title="Tạo tài khoản" onClose={close}>
           <CreateAccount
@@ -440,33 +430,35 @@ export default function App({
               upload={live?.actions.upload}
               retryPhotos={overlay.retryPhotos}
               approve={
-                live &&
-                (async () => {
-                  const { data: refreshed, alreadyApproved } =
-                    await live.actions.approveBill(overlay.id);
-                  afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
-                  notify(
-                    alreadyApproved
-                      ? 'Bill đã được duyệt ở phiên khác.'
-                      : 'Đã duyệt bill.',
-                  );
-                })
+                live && !isStaff
+                  ? async () => {
+                      const { data: refreshed, alreadyApproved } =
+                        await live.actions.approveBill(overlay.id);
+                      afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
+                      notify(
+                        alreadyApproved
+                          ? 'Bill đã được duyệt ở phiên khác.'
+                          : 'Đã duyệt bill.',
+                      );
+                    }
+                  : undefined
               }
               cancel={
-                live &&
-                (async (reason) => {
-                  const wasApproved = bill?.status === 'approved';
-                  const { data: refreshed } =
-                    await live.actions.cancelBill(overlay.id, reason);
-                  if (wasApproved) {
-                    fallbackFocus.current = true;
-                    close();
-                    notify('Đã hủy bill đã duyệt.');
-                  } else {
-                    afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
-                    notify('Đã hủy bill.');
-                  }
-                })
+                live && !isStaff
+                  ? async (reason) => {
+                      const wasApproved = bill?.status === 'approved';
+                      const { data: refreshed } =
+                        await live.actions.cancelBill(overlay.id, reason);
+                      if (wasApproved) {
+                        fallbackFocus.current = true;
+                        close();
+                        notify('Đã hủy bill đã duyệt.');
+                      } else {
+                        afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
+                        notify('Đã hủy bill.');
+                      }
+                    }
+                  : undefined
               }
             />
           ) : (
@@ -508,7 +500,8 @@ export default function App({
     if (!writable) return null;
     const { appointment } = overlay;
     const name = appointment.customer.fullName;
-    if (overlay.type === 'edit')
+    if (overlay.type === 'edit') {
+      if (!canManage) return null;
       return (
         <Dialog title={`Đổi lịch · ${name}`} onClose={close} edit>
           <EditAppointment
@@ -534,7 +527,9 @@ export default function App({
           />
         </Dialog>
       );
-    if (overlay.type === 'cancel')
+    }
+    if (overlay.type === 'cancel') {
+      if (!canManage) return null;
       return (
         <Dialog title="Hủy lịch" onClose={close}>
           <p>
@@ -565,12 +560,14 @@ export default function App({
           />
         </Dialog>
       );
+    }
     return (
       <Dialog title={`Ghi bill · ${name}`} onClose={close}>
         <CreateBill
           appointment={appointment}
           today={today}
           staff={staff}
+          lockedStaffId={isStaff ? session?.user.id : undefined}
           demo={!!demo}
           onSave={createBill}
         />
@@ -593,19 +590,7 @@ export default function App({
                 Dữ liệu minh họa
               </>
             ) : isStaff && session ? (
-              <>
-                <div>Nhân viên · {session.user.fullName}</div>
-                <button
-                  className="secondary full sidebar-logout"
-                  type="button"
-                  onClick={() => setOverlay({ type: 'password' })}
-                >
-                  Đổi mật khẩu
-                </button>
-                <button className="secondary full sidebar-logout" type="button" onClick={session.logout}>
-                  Đăng xuất
-                </button>
-              </>
+              `Nhân viên · ${session.user.fullName}`
             ) : live ? (
               'Quản trị cửa hàng'
             ) : (
@@ -617,20 +602,6 @@ export default function App({
           <div className="topline">
             <Brand />
             <div className="topline-actions">
-              {isStaff && session && (
-                <>
-                  <button
-                    className="secondary topline-logout"
-                    type="button"
-                    onClick={() => setOverlay({ type: 'password' })}
-                  >
-                    Đổi mật khẩu
-                  </button>
-                  <button className="secondary topline-logout" type="button" onClick={session.logout}>
-                    Đăng xuất
-                  </button>
-                </>
-              )}
               <span
                 className="avatar"
                 role="img"
@@ -676,7 +647,7 @@ export default function App({
               isStaff={isStaff}
               showCalendar={() => goCalendar()}
               addAppointment={
-                writable ? () => goCalendar({ focus: true }) : undefined
+                canManage ? () => goCalendar({ focus: true }) : undefined
               }
               chooseBill={
                 writable && workspaceReady ? () => goCalendar({ choose: true }) : undefined
@@ -692,8 +663,9 @@ export default function App({
               jump={calendarJump}
               choosingBill={choosingBill}
               demo={!!demo}
+              canCreateBill={writable}
               editing={
-                writable
+                canManage
                   ? {
                       addDay: (day) =>
                         setExtraDays((current) =>
@@ -745,11 +717,12 @@ export default function App({
               openCustomer={(customer) => setOverlay({ type: 'customer', customer })}
             />
           )}
-          {activePage === 'settings' && !isStaff && (
+          {activePage === 'settings' && (
             <Settings
               demo={demo}
               session={session}
-              actions={live?.actions}
+              isStaff={isStaff}
+              actions={isStaff ? undefined : live?.actions}
               accountRevision={accountRevision}
               today={today}
               notify={notify}
