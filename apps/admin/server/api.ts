@@ -4,7 +4,7 @@ import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, BillFilter, PageFilter } from './d1.ts';
 
 import { ApiProblem, idPattern, isDate } from './http.ts';
-import { handlePhase2 } from './phase2.ts';
+import { addDays, businessClock, handlePhase2 } from './phase2.ts';
 import { exportCsv } from './exports.ts';
 import { handlePhase3 } from './phase3.ts';
 import type { Phase2Options } from './phase2.ts';
@@ -96,12 +96,14 @@ export async function handleAdminRequest(
       }
       return error(401, 'UNAUTHENTICATED', 'Cần đăng nhập.');
     }
-    if (user.role !== 'admin' || !user.isActive) {
+    if (!user.isActive || (user.role !== 'admin' && user.role !== 'staff')) {
       return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     }
+    const isStaff = user.role === 'staff';
     if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
 
     if (path === '/api/auth/password') {
+      if (isStaff) return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
       if (request.method !== 'POST') {
         return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
       }
@@ -118,6 +120,7 @@ export async function handleAdminRequest(
         if (request.method !== 'GET') {
           return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'GET' });
         }
+        if (isStaff) return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
         if ((fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
             || (request.headers.has('Origin') && request.headers.get('Origin') !== url.origin)) {
           return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
@@ -126,9 +129,9 @@ export async function handleAdminRequest(
         if (filter === null) return error(422, 'VALIDATION', 'Bộ lọc không hợp lệ.');
         return exportCsv(kind, url.searchParams, filter, db, repository, user.id, requestId, options.now?.() ?? new Date());
       }
-      const response = await handlePhase2(request, path, db, repository, user.id, requestId, options);
+      const response = await handlePhase2(request, path, db, repository, user.id, requestId, options, user.role);
       if (response) return response;
-      const phase3 = await handlePhase3(request, path, db, repository, user.id, requestId, options.now ?? (() => new Date()));
+      const phase3 = await handlePhase3(request, path, db, repository, user.id, requestId, options.now ?? (() => new Date()), user.role);
       if (phase3) return phase3;
     }
 
@@ -140,7 +143,9 @@ export async function handleAdminRequest(
       return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'GET' });
     }
     if (billId) {
-      const bill = idPattern.test(billId) ? await repository.getBill(billId) : null;
+      const bill = idPattern.test(billId)
+        ? await repository.getBill(billId, isStaff ? { staffId: user.id, maskPhones: true } : undefined)
+        : null;
       return bill ? jsonData(bill) : error(404, 'NOT_FOUND', 'Không tìm thấy bill.');
     }
     if (path === '/api/me') return jsonData(user);
@@ -150,11 +155,25 @@ export async function handleAdminRequest(
     if (path === '/api/appointments') {
       const q = url.searchParams.get('q') ?? undefined;
       if (q && q.length > 200) return error(422, 'VALIDATION', 'Từ khóa quá dài.');
+      if (isStaff) {
+        const tomorrow = addDays(businessClock(options.now?.() ?? new Date()).day, 1);
+        if (filter.from !== undefined && filter.from > tomorrow) {
+          return jsonData({ items: [], nextCursor: null });
+        }
+        const to = filter.to !== undefined && filter.to < tomorrow ? filter.to : tomorrow;
+        return jsonData(await repository.listAppointments({ ...filter, to, q, maskPhones: true, searchPhone: false }));
+      }
       return jsonData(await repository.listAppointments({ ...filter, q }));
     }
 
     const bills = billFilter(url.searchParams, filter);
     if (!bills) return error(422, 'VALIDATION', 'Trạng thái hoặc mã nhân viên không hợp lệ.');
+    if (isStaff) {
+      if (bills.staffId !== undefined && bills.staffId !== user.id) {
+        return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+      }
+      return jsonData(await repository.listBills({ ...bills, staffId: user.id, maskPhones: true }));
+    }
     return jsonData(await repository.listBills(bills));
   }
 
@@ -219,5 +238,5 @@ function billFilter(params: URLSearchParams, page = pageFilter(params)): BillFil
 }
 
 function isBillStatus(status: string | undefined): status is BillFilter['status'] {
-  return status === undefined || status === 'all' || status === 'pending' || status === 'approved';
+  return status === undefined || status === 'all' || status === 'pending' || status === 'approved' || status === 'cancelled';
 }

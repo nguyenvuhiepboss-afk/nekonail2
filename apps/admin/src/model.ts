@@ -53,6 +53,8 @@ export interface Bill extends Omit<BillDraft, 'uploadKeys'> {
   createdAt: string;
   approvedAt: string | null;
   approvedBy: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
   images: BillImage[];
 }
 
@@ -351,6 +353,8 @@ export function demoData(now: Date) {
       createdAt: `${today}T06:15:00Z`,
       approvedAt: null,
       approvedBy: null,
+      cancelledAt: `${today}T06:30:00Z`,
+      cancelReason: 'Khách đổi mẫu khác',
       images: [],
     },
     {

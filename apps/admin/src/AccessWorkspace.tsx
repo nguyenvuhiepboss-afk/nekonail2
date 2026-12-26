@@ -3,8 +3,8 @@ import { flushSync } from 'react-dom';
 import App, { Brand } from './App';
 import {
   ApiError,
-  getAdmin,
   getFirstAppointmentPage,
+  getSessionUser,
   getStaff,
   getWorkspace,
   revokeAdminSession,
@@ -36,6 +36,7 @@ export default function AccessWorkspace() {
   const hasOpened = useRef(false);
   const sessionHeading = useRef<HTMLHeadingElement>(null);
   const phase2 = useRef(false);
+  const isAdmin = useRef(false);
   const refreshRequest = useRef(0);
 
   const revoke = useCallback((error: ApiError) => {
@@ -49,7 +50,7 @@ export default function AccessWorkspace() {
     try {
       const [data, staff] = await Promise.all([
         getWorkspace(signal, phase2.current),
-        phase2.current ? getStaff(signal) : undefined,
+        phase2.current && isAdmin.current ? getStaff(signal) : undefined,
       ]);
       signal.throwIfAborted();
       if (revision === refreshRequest.current) {
@@ -96,17 +97,21 @@ export default function AccessWorkspace() {
       const revision = ++refreshRequest.current;
       void (async () => {
         try {
-          const [user, staff, firstAppointments] = await Promise.all([
-            getAdmin(signal),
-            getStaff(signal).catch((error: unknown) => {
-              if (error instanceof ApiError && [404, 405].includes(error.status))
-                return undefined;
-              throw error;
-            }),
+          const [user, firstAppointments] = await Promise.all([
+            getSessionUser(signal),
             getFirstAppointmentPage(signal),
           ]);
           if (signal.aborted) return;
-          phase2.current = staff !== undefined;
+          isAdmin.current = user.role === 'admin';
+          const staff = isAdmin.current
+            ? await getStaff(signal).catch((error: unknown) => {
+                if (error instanceof ApiError && [404, 405].includes(error.status))
+                  return undefined;
+                throw error;
+              })
+            : undefined;
+          if (signal.aborted) return;
+          phase2.current = isAdmin.current ? staff !== undefined : true;
           function open(data: WorkspaceData, complete: boolean) {
             if (signal.aborted || revision !== refreshRequest.current) return;
             currentUser.current = user.id;
@@ -116,7 +121,7 @@ export default function AccessWorkspace() {
               refreshState: complete ? undefined : 'loading',
             });
           }
-          if (staff) {
+          if (staff || !isAdmin.current) {
             open({
               appointments: [...firstAppointments.items].reverse(),
               bills: [],
@@ -151,7 +156,7 @@ export default function AccessWorkspace() {
       if (document.visibilityState !== 'visible') return;
       const signal = request.current?.signal;
       if (!signal || signal.aborted || !currentUser.current) return;
-      void getAdmin(signal)
+      void getSessionUser(signal)
         .then(async (user) => {
           if (signal.aborted) return;
           if (currentUser.current !== user.id) load();
@@ -211,7 +216,14 @@ export default function AccessWorkspace() {
       const bills = exists
         ? current.data.bills.map((bill) => (bill.id === row.id ? row : bill))
         : [row, ...current.data.bills];
-      return { ...current, data: { ...current.data, bills } };
+      const appointments = row.status === 'cancelled'
+        ? current.data.appointments.map((appointment) =>
+            appointment.billId === row.id
+              ? { ...appointment, billId: null, staffId: null, staffName: null }
+              : appointment,
+          )
+        : current.data.appointments;
+      return { ...current, data: { ...current.data, bills, appointments } };
     });
   }
 
@@ -255,7 +267,7 @@ export default function AccessWorkspace() {
               : signedOut
                 ? 'Cần đăng nhập'
                 : denied
-                  ? 'Cần quyền Quản trị'
+                  ? 'Tài khoản bị từ chối'
                   : logoutFailed
                     ? 'Chưa đăng xuất được'
                     : 'Chưa tải được dữ liệu'}
@@ -272,7 +284,7 @@ export default function AccessWorkspace() {
                   ? 'Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại để tiếp tục.'
                   : 'Đăng nhập để tiếp tục.'
                 : denied
-                  ? 'Tài khoản hiện tại chưa có quyền Quản trị đang hoạt động.'
+                  ? 'Tài khoản hiện tại chưa được cấp quyền đang hoạt động.'
                   : logoutFailed
                     ? 'Chưa xác nhận được việc thu hồi phiên. Vui lòng thử lại.'
                     : 'Kết nối máy chủ gặp lỗi. Vui lòng thử lại.'}

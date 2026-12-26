@@ -39,6 +39,14 @@ export function string(value: unknown, field: string, max: number) {
   return value.trim();
 }
 
+function optionalReason(value: unknown) {
+  if (value === undefined || value === null) return 'Không ghi lý do';
+  if (typeof value !== 'string' || value.length > 500 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) {
+    invalid('reason');
+  }
+  return value.trim() || 'Không ghi lý do';
+}
+
 function appointmentPhone(value: unknown) {
   return typeof value === 'string' && value.length <= 32 && !value.trim()
     ? '' : string(value, 'phoneRaw', 32);
@@ -73,6 +81,12 @@ export function data(value: unknown) {
   return Response.json({ data: value });
 }
 
+export function addDays(day: string, count: number) {
+  const value = new Date(`${day}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + count);
+  return value.toISOString().slice(0, 10);
+}
+
 export function businessClock(now: Date) {
   const parts = Object.fromEntries(vietnamClock.formatToParts(now).map(({ type, value }) => [type, value]));
   return { day: [parts.year, parts.month, parts.day].join('-'), time: [parts.hour, parts.minute].join(':') };
@@ -81,15 +95,18 @@ export function businessClock(now: Date) {
 export async function handlePhase2(
   request: Request, path: string, db: AdminDatabase, repository: AdminRepository,
   actor: string, requestId: string, options: Phase2Options,
+  actorRole: 'admin' | 'staff' = 'admin',
 ): Promise<Response | undefined> {
   const method = request.method;
+  const isStaff = actorRole === 'staff';
   if (path === '/api/today') {
     allow(method, 'GET');
     const { day, time } = businessClock(options.now?.() ?? new Date());
-    return data(await repository.getToday(day, time));
+    return data(await repository.getToday(day, time, isStaff ? actor : undefined));
   }
   if (path === '/api/staff') {
     allow(method, 'GET');
+    if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     return data({ items: await repository.listActiveWorkers() });
   }
   const appointment = path.match(/^\/api\/appointments\/([^/]+)(\/cancel)?$/);
@@ -103,16 +120,23 @@ export async function handlePhase2(
   if (image) {
     allow(method, 'GET', 'PUT');
     if (!idPattern.test(image[1]) || !idPattern.test(image[2])) missing();
-    if (method === 'PUT') await rateLimitWrite(db, actor, now);
-    return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now);
+    if (method === 'PUT') {
+      if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+      await rateLimitWrite(db, actor, now);
+    }
+    return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now, actorRole);
   }
   if (appointment) {
     if (appointment[2]) allow(method, 'POST');
     else allow(method, 'GET', 'PATCH');
     if (!idPattern.test(appointment[1])) missing();
     if (method === 'GET') {
-      const row = await repository.getAppointment(appointment[1]);
+      const row = await repository.getAppointment(appointment[1], { maskPhones: isStaff });
       if (!row) missing();
+      if (isStaff) {
+        const tomorrow = addDays(businessClock(now).day, 1);
+        if (row.appointmentDate > tomorrow) missing();
+      }
       return data(row);
     }
   }
@@ -120,6 +144,7 @@ export async function handlePhase2(
     allow(method, 'POST');
     if (!idPattern.test(billState[1])) missing();
   }
+  if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
 
   await rateLimitWrite(db, actor, now);
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
@@ -162,6 +187,6 @@ export async function handlePhase2(
   if (billState) {
     const cancelling = billState[2] === 'cancel';
     const body = await jsonBody(request, cancelling ? ['reason'] : []);
-    return mutations.changeBill(billState[1], cancelling ? string(body.reason, 'reason', 500) : undefined);
+    return mutations.changeBill(billState[1], cancelling ? optionalReason(body.reason) : undefined);
   }
 }

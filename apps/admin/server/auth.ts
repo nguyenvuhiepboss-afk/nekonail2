@@ -44,7 +44,7 @@ export async function readSession(request: Request, db: AdminDatabase, now: numb
     SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.role, u.is_active AS isActive
     FROM admin_sessions s JOIN admin_credentials c ON c.user_id = s.user_id
     JOIN users u ON u.id = c.user_id
-    WHERE s.token_digest = ? AND s.expires_at > ?
+    WHERE s.token_digest = ? AND s.expires_at > ? AND u.is_service_account = 0
   `).bind(token, now).first<SessionUser>();
   return row && { ...row, isActive: row.isActive === 1 };
 }
@@ -120,7 +120,7 @@ export async function login(
   const current = await db.prepare(`
     SELECT c.user_id AS userId, c.password_hash AS passwordHash
     FROM admin_credentials c JOIN users u ON u.id = c.user_id
-    WHERE c.username = ? AND u.role = 'admin' AND u.is_active = 1
+    WHERE c.username = ? AND u.role IN ('admin', 'staff') AND u.is_active = 1 AND u.is_service_account = 0
   `).bind(username).first<Credential>();
   const denied = () => new ApiProblem(401, 'INVALID_CREDENTIALS', 'Tên đăng nhập hoặc mật khẩu không đúng.');
   await db.prepare(`
@@ -137,7 +137,8 @@ export async function login(
     db.prepare(`
       INSERT INTO admin_sessions (token_digest, user_id, expires_at)
       SELECT ?, c.user_id, ? FROM admin_credentials c JOIN users u ON u.id = c.user_id
-      WHERE c.user_id = ? AND c.username = ? AND c.password_hash = ? AND u.role = 'admin' AND u.is_active = 1
+      WHERE c.user_id = ? AND c.username = ? AND c.password_hash = ?
+        AND u.role IN ('admin', 'staff') AND u.is_active = 1 AND u.is_service_account = 0
       RETURNING user_id
     `).bind(tokenHash, now + lifetime, current.userId, username, current.passwordHash),
     db.prepare(`

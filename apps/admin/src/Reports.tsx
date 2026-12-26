@@ -16,7 +16,7 @@ import {
   type CustomerSummary,
 } from './model';
 import {
-  getCustomers,
+  getCustomersPage,
   getCustomerHistory,
   getPayroll,
   getRevenue,
@@ -31,26 +31,37 @@ import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import type { Demo } from './useDemo';
 import { Empty, Field, Heading, Metric, SearchBox, Status } from './ui';
 
-const tabs = [
+const allTabs = [
   { id: 'sales', label: 'Doanh số' },
   { id: 'payroll', label: 'Lương nhân viên' },
   { id: 'customers', label: 'Khách hàng' },
 ] as const;
+const staffTabs = [
+  { id: 'sales', label: 'Doanh số của tôi' },
+  { id: 'payroll', label: 'Lương của tôi' },
+] as const;
+const customerPageSize = 10;
 
 export default function Reports({
   data,
   demo,
   today,
+  isStaff = false,
   openCustomer,
   session,
 }: {
   data: WorkspaceData;
   demo?: Demo;
   today: string;
+  isStaff?: boolean;
   openCustomer: (customer: CustomerSummary) => void;
   session?: AdminReadSession;
 }) {
-  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('sales');
+  const tabs: readonly { id: (typeof allTabs)[number]['id']; label: string }[] = isStaff
+    ? staffTabs
+    : allTabs;
+  const [tab, setTab] = useState<(typeof allTabs)[number]['id']>('sales');
+  const activeTab = isStaff && tab === 'customers' ? 'sales' : tab;
   const [period, setPeriod] = useState<'day' | 'month'>('day');
   const [day, setDay] = useState(today);
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -74,7 +85,7 @@ export default function Reports({
     >
       <Heading
         kicker="Báo cáo"
-        title="Doanh số & lương"
+        title={isStaff ? 'Doanh số & lương của tôi' : 'Doanh số & lương'}
         subtitle="Chọn ngày hoặc tháng để xem"
         id="title-reports"
         demo={!!demo}
@@ -84,7 +95,7 @@ export default function Reports({
         role="tablist"
         aria-label="Loại báo cáo"
         onKeyDown={(event) => {
-          const current = tabs.findIndex((item) => item.id === tab);
+          const current = tabs.findIndex((item) => item.id === activeTab);
           const index =
             event.key === 'Home'
               ? 0
@@ -108,17 +119,17 @@ export default function Reports({
             type="button"
             role="tab"
             id={`report-tab-${id}`}
-            aria-selected={tab === id}
+            aria-selected={activeTab === id}
             aria-controls={`${id}-panel`}
-            tabIndex={tab === id ? 0 : -1}
-            className={tab === id ? 'active' : ''}
+            tabIndex={activeTab === id ? 0 : -1}
+            className={activeTab === id ? 'active' : ''}
             onClick={() => setTab(id)}
           >
             {label}
           </button>
         ))}
       </div>
-      {tab !== 'customers' && (
+      {activeTab !== 'customers' && (
         <div className="card pad period-card">
           <div
             className="period-mode"
@@ -159,10 +170,10 @@ export default function Reports({
           id={`${id}-panel`}
           role="tabpanel"
           aria-labelledby={`report-tab-${id}`}
-          hidden={tab !== id}
+          hidden={activeTab !== id}
           tabIndex={0}
         >
-          {tab === id && (
+          {activeTab === id && (
             id === 'customers' ? (
               <Customers data={data} session={session} open={openCustomer} />
             ) : !range ? (
@@ -174,6 +185,7 @@ export default function Reports({
                 approved={approved}
                 period={period}
                 caption={caption}
+                isStaff={isStaff}
               />
             ) : (
               <PayrollReport
@@ -182,6 +194,7 @@ export default function Reports({
                 demo={demo}
                 approved={approved}
                 period={period}
+                isStaff={isStaff}
               />
             )
           )}
@@ -192,13 +205,14 @@ export default function Reports({
 }
 
 function SalesReport({
-  session, range, approved, period, caption,
+  session, range, approved, period, caption, isStaff,
 }: {
   session?: AdminReadSession;
   range: PeriodRange;
   approved: BillRow[];
   period: 'day' | 'month';
   caption: string;
+  isStaff: boolean;
 }) {
   const [from, to] = range;
   const load = useCallback((signal: AbortSignal) => getRevenue([from, to], signal), [from, to]);
@@ -208,7 +222,7 @@ function SalesReport({
       0,
     );
     const revenueVnd = approved.reduce((sum, bill) => sum + bill.totalAmountVnd, 0);
-    return <Sales period={period} caption={caption} revenue={{
+    return <Sales period={period} caption={caption} isStaff={isStaff} revenue={{
       approvedCount: approved.length,
       revenueVnd,
       bankTransferVnd,
@@ -218,24 +232,25 @@ function SalesReport({
   if (!session) return local();
   return (
     <Phase3Query load={load} session={session} missing={local()}>
-      {(revenue) => <Sales revenue={revenue} period={period} caption={caption} />}
+      {(revenue) => <Sales revenue={revenue} period={period} caption={caption} isStaff={isStaff} />}
     </Phase3Query>
   );
 }
 
 function Sales({
-  revenue, period, caption,
+  revenue, period, caption, isStaff,
 }: {
   revenue: Revenue;
   period: 'day' | 'month';
   caption: string;
+  isStaff: boolean;
 }) {
   const label = period === 'day' ? 'ngày' : 'tháng';
   return (
     <>
       <div className="metrics report-metrics">
         <Metric
-          label={`Doanh thu ${label}`}
+          label={isStaff ? `Doanh thu của tôi (${label})` : `Doanh thu ${label}`}
           value={compactMoney(revenue.revenueVnd)}
           caption={caption}
           featured
@@ -265,24 +280,25 @@ function Sales({
 }
 
 function PayrollReport({
-  session, range, demo, approved, period,
+  session, range, demo, approved, period, isStaff,
 }: {
   session?: AdminReadSession;
   range: PeriodRange;
   demo?: Demo;
   approved: BillRow[];
   period: 'day' | 'month';
+  isStaff: boolean;
 }) {
   const [from, to] = range;
   const load = useCallback((signal: AbortSignal) => getPayroll([from, to], signal), [from, to]);
   const missing = <Empty>Báo cáo lương chưa khả dụng trong môi trường này.</Empty>;
   if (session) return (
     <Phase3Query load={load} session={session} missing={missing}>
-      {(entries) => <Payroll entries={entries} />}
+      {(entries) => <Payroll entries={entries} isStaff={isStaff} />}
     </Phase3Query>
   );
   if (!demo) return missing;
-  return <Payroll entries={demoPayroll(demo, approved, period, to)} />;
+  return <Payroll entries={demoPayroll(demo, approved, period, to)} isStaff={isStaff} />;
 }
 
 function demoPayroll(
@@ -330,11 +346,11 @@ function demoPayroll(
     });
 }
 
-function Payroll({ entries }: { entries: PayrollRow[] }) {
+function Payroll({ entries, isStaff }: { entries: PayrollRow[]; isStaff: boolean }) {
   return (
     <>
       <div className="section-head">
-        <h2>Lương nhân viên</h2>
+        <h2>{isStaff ? 'Lương của tôi' : 'Lương nhân viên'}</h2>
       </div>
       <div className="card pad payroll-summary">
         <div>
@@ -399,8 +415,19 @@ function Customers({
   open: (customer: CustomerSummary) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [pages, setPages] = useState<Array<string | null>>([null]);
+  const [localPage, setLocalPage] = useState(0);
   const term = query.trim();
-  const load = useCallback((signal: AbortSignal) => getCustomers(term, signal), [term]);
+  const cursor = pages[pages.length - 1];
+  const load = useCallback(
+    (signal: AbortSignal) => getCustomersPage(term, cursor, signal, customerPageSize),
+    [term, cursor],
+  );
+  function updateQuery(value: string) {
+    setQuery(value);
+    setPages([null]);
+    setLocalPage(0);
+  }
   function list(customers: CustomerRecord[]) {
     return (
       <div className="customer-list">
@@ -411,20 +438,75 @@ function Customers({
       </div>
     );
   }
-  const local = () => list(
-    data.customers.filter((customer) => matchesCustomer(customer, term))
-      .map((customer) => localCustomerRecord(customer, data)),
-  );
+  const local = () => {
+    const matched = data.customers.filter((customer) => matchesCustomer(customer, term));
+    const totalPages = Math.max(1, Math.ceil(matched.length / customerPageSize));
+    const pageIndex = Math.min(localPage, totalPages - 1);
+    const slice = matched
+      .slice(pageIndex * customerPageSize, (pageIndex + 1) * customerPageSize)
+      .map((customer) => localCustomerRecord(customer, data));
+    return (
+      <>
+        {list(slice)}
+        {totalPages > 1 && (
+          <nav className="audit-pages customer-pages" aria-label="Phân trang khách hàng">
+            <button
+              className="secondary"
+              type="button"
+              disabled={pageIndex === 0}
+              onClick={() => setLocalPage((current) => Math.max(0, current - 1))}
+            >
+              Trang trước
+            </button>
+            <span>Trang {pageIndex + 1}/{totalPages}</span>
+            <button
+              className="secondary"
+              type="button"
+              disabled={pageIndex >= totalPages - 1}
+              onClick={() => setLocalPage((current) => Math.min(totalPages - 1, current + 1))}
+            >
+              Trang sau
+            </button>
+          </nav>
+        )}
+      </>
+    );
+  };
   return (
     <>
-      <SearchBox label="Tìm tên hoặc số điện thoại" value={query} onChange={setQuery} />
+      <SearchBox label="Tìm tên hoặc số điện thoại" value={query} onChange={updateQuery} />
       {session ? (
         <Phase3Query
           load={load}
           session={session}
           missing={<>{local()}<p className="note">Danh sách gồm khách có lịch đang giữ hoặc bill đang hiệu lực.</p></>}
         >
-          {list}
+          {({ items, nextCursor }) => (
+            <>
+              {list(items)}
+              {(pages.length > 1 || nextCursor) && (
+                <nav className="audit-pages customer-pages" aria-label="Phân trang khách hàng">
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={pages.length === 1}
+                    onClick={() => setPages((current) => current.slice(0, -1))}
+                  >
+                    Trang trước
+                  </button>
+                  <span>Trang {pages.length}</span>
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={!nextCursor}
+                    onClick={() => nextCursor && setPages((current) => [...current, nextCursor])}
+                  >
+                    Trang sau
+                  </button>
+                </nav>
+              )}
+            </>
+          )}
         </Phase3Query>
       ) : local()}
       <p className="note">Số lần làm và tổng bill tính từ bill đã duyệt.</p>

@@ -167,13 +167,13 @@ test('bill pagination keeps full totals, customer links and private Drive IDs ou
   });
 });
 
-test('image lookups require matching bill and active Admin by default', async (t) => {
+test('image lookups require matching bill and active Admin or owning staff', async (t) => {
   const { AdminRepository } = await import('./d1.ts');
   const repository = new AdminRepository(binding(openDatabase(t)));
   assert.equal((await repository.findBillImage('b2', 'i1', 'u0')).driveFileId, 'demo-drive-1');
   assert.equal(await repository.findBillImage('b1', 'i1', 'u0'), null);
   assert.equal(await repository.findBillImage('b2', 'i1', 'u1'), null);
-  assert.equal(await repository.findBillImage('b2', 'i1', 'u2'), null);
+  assert.equal((await repository.findBillImage('b2', 'i1', 'u2')).driveFileId, 'demo-drive-1');
   assert.equal(await repository.findBillImage('b2', 'i1', 'u3'), null);
 });
 
@@ -187,9 +187,12 @@ test('Admin read routes follow pagination, hide Drive IDs, and reject invalid fi
   assert.equal(data.items.length, 1);
   const next = await api('/appointments?limit=1&cursor=' + encodeURIComponent(data.nextCursor));
   assert.notEqual(next.data.items[0].id, data.items[0].id);
-  for (const path of ['/api/appointments?limit=0', '/api/appointments?from=2026-02-31', '/api/appointments?cursor=bad', '/api/bills?status=cancelled']) {
+  for (const path of ['/api/appointments?limit=0', '/api/appointments?from=2026-02-31', '/api/appointments?cursor=bad', '/api/bills?status=unknown']) {
     assert.equal((await api(path.slice(4))).status, 422);
   }
+  const cancelledBills = await api('/bills?status=cancelled');
+  assert.equal(cancelledBills.status, 200);
+  assert.ok(cancelledBills.data.items.every((row) => row.status === 'cancelled'));
   const bills = await api('/bills?status=pending&staffId=u2');
   assert.equal(bills.data.count, 1);
   const detail = await api('/bills/b2');

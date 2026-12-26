@@ -139,6 +139,21 @@ export async function getAdmin(signal: AbortSignal): Promise<Admin> {
   return admin;
 }
 
+export async function getSessionUser(signal: AbortSignal): Promise<User> {
+  const user = await read<User>('me', signal);
+  if (user.isActive !== true || (user.role !== 'admin' && user.role !== 'staff'))
+    throw new ApiError(403);
+  if (
+    !user.id ||
+    typeof user.fullName !== 'string' ||
+    (user.role === 'admin' && typeof user.email !== 'string') ||
+    (user.email !== null && typeof user.email !== 'string')
+  ) {
+    throw new ApiError(502);
+  }
+  return user;
+}
+
 async function readPages<T extends { id: string }>(
   path: string,
   signal: AbortSignal,
@@ -206,6 +221,23 @@ export function getBill(id: string, signal: AbortSignal) {
   return read<BillRow>(billPath(id), signal);
 }
 
+export function getBills(
+  filters: {
+    from?: string;
+    to?: string;
+    status?: 'all' | 'pending' | 'approved' | 'cancelled';
+    staffId?: string;
+  },
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  if (filters.status && filters.status !== 'all') params.set('status', filters.status);
+  if (filters.staffId) params.set('staffId', filters.staffId);
+  return readPages<BillRow>('bills', signal, params);
+}
+
 const appointmentPath = (id: string) =>
   `appointments/${encodeURIComponent(id)}`;
 const billPath = (id: string) => `bills/${encodeURIComponent(id)}`;
@@ -266,6 +298,18 @@ export const approveBill = (id: string, key: string, signal: AbortSignal) =>
     method: 'POST',
     key,
     body: {},
+  });
+
+export const cancelBill = (
+  id: string,
+  reason: string,
+  key: string,
+  signal: AbortSignal,
+) =>
+  read<BillRow>(`${billPath(id)}/cancel`, signal, {
+    method: 'POST',
+    key,
+    body: reason.trim() ? { reason: reason.trim() } : {},
   });
 
 export const uploadBillImage = (
@@ -356,6 +400,18 @@ export const getCustomers = (query: string, signal: AbortSignal) =>
     signal,
     new URLSearchParams(query ? { q: query } : undefined),
   );
+
+export function getCustomersPage(
+  query: string,
+  cursor: string | null,
+  signal: AbortSignal,
+  limit = 10,
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query) params.set('q', query);
+  if (cursor) params.set('cursor', cursor);
+  return read<ApiPage<CustomerRecord>>(`customers?${params}`, signal);
+}
 
 export async function getCustomerHistory(id: string, signal: AbortSignal) {
   const sections = ['appointments', 'bills', 'cancellations'] as const;

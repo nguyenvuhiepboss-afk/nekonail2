@@ -2072,3 +2072,68 @@ dialog.modal:not([open]) {
   gap: 8px;
   font-size: 0.8125rem;
 }
+.customer-pages {
+  margin-top: 14px;
+}
+.cancel-bill-button {
+  margin-top: 10px;
+  border-color: var(--error);
+  color: var(--error);
+}
+.cancel-bill-form {
+  margin-top: 14px;
+  border-color: var(--error);
+  background: var(--error-surface);
+}
+.cancel-bill-form textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  border: 1.5px solid var(--control-border);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--ink);
+  padding: 10px 12px;
+}
+.bill-cancel-reason {
+  display: block;
+  color: var(--warn);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.cancel-bill-info {
+  margin: 12px 0;
+  background: var(--warn-bg);
+  border-color: var(--warn);
+}
+.cancel-bill-info strong {
+  display: block;
+  color: var(--warn);
+  font-size: 13px;
+}
+.cancel-bill-info p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bottom-nav.nav-four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.topline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.topline-logout {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.sidebar-logout {
+  margin-top: 10px;
+}
+@media (min-width: 800px) {
+  .topline-logout {
+    display: none;
+  }
+}

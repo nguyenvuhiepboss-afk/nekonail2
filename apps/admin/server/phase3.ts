@@ -72,11 +72,14 @@ function period(params: URLSearchParams) {
 export async function handlePhase3(
   request: Request, path: string, db: AdminDatabase, repository: AdminRepository,
   actor: string, requestId: string, now: () => Date,
+  actorRole: 'admin' | 'staff' = 'admin',
 ): Promise<Response | undefined> {
   const method = request.method;
   const params = new URL(request.url).searchParams;
+  const isStaff = actorRole === 'staff';
   if (path === '/api/audit-history') {
     allow(method, 'GET');
+    if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     const category = params.get('category') ?? 'all';
     if (!Object.hasOwn(auditCategories, category)) invalid('category');
     const after = cursor(params, 'cursor');
@@ -87,12 +90,14 @@ export async function handlePhase3(
   const customerId = path.match(/^\/api\/customers\/([^/]+)$/)?.[1];
   if (path === '/api/customers') {
     allow(method, 'GET');
+    if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     const q = params.get('q') ?? '';
     if (q.length > 200) invalid('q');
     return data(await repository.listCustomers(q, limit(params), listCursor(params, 'customers')));
   }
   if (customerId) {
     allow(method, 'GET');
+    if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
     if (!idPattern.test(customerId)) missing();
     const details = await repository.getCustomerHistory(customerId, limit(params), {
       appointments: cursor(params, 'appointmentsCursor') ?? newest,
@@ -105,18 +110,23 @@ export async function handlePhase3(
   if (path === '/api/reports/revenue' || path === '/api/reports/payroll') {
     allow(method, 'GET');
     const { from, to, staffId } = period(params);
-    if (path.endsWith('/revenue')) return data(await repository.getRevenue(from, to, staffId ?? undefined));
+    if (isStaff && staffId !== null && staffId !== actor) {
+      throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    }
+    const scopedStaffId = isStaff ? actor : staffId;
+    if (path.endsWith('/revenue')) return data(await repository.getRevenue(from, to, scopedStaffId ?? undefined));
     const nextMonth = new Date(from + 'T00:00:00Z');
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1, 0);
     const fullMonth = from.endsWith('-01') && nextMonth.toISOString().slice(0, 10) === to;
     if (from !== to && !fullMonth) invalid('to');
-    return data(await payroll(db, from, to, fullMonth, staffId, limit(params), listCursor(params, 'payroll')));
+    return data(await payroll(db, from, to, fullMonth, scopedStaffId, limit(params), listCursor(params, 'payroll')));
   }
 
   const storeRoute = path === '/api/store';
   const usersRoute = path === '/api/users';
   const target = path.match(/^\/api\/users\/([^/]+)(\/commissions)?$/);
   if (!storeRoute && !usersRoute && !target) return;
+  if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
   if (target && !idPattern.test(target[1])) missing();
   if (storeRoute) allow(method, 'GET', 'PATCH');
   else if (usersRoute) allow(method, 'GET', 'POST');

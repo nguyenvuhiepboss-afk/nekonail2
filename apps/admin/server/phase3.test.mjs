@@ -99,11 +99,17 @@ test('settings and phase 3 data are limited to authenticated active Admins', asy
   assert.ok(list.data.nextCursor);
   const users = await api('/users');
   assert.equal(users.data.items.find(({ id }) => id === 'u1').commissionRateBp, 1250);
-  for (const route of ['/users', '/store', '/customers', '/customers/c1', '/reports/revenue', '/reports/payroll']) {
+  for (const route of ['/users', '/store', '/customers', '/customers/c1']) {
     assert.equal((await api(route, 'GET', undefined, undefined, null)).status, 401);
     for (const subject of ['u1', 'u2', 'demo-locked']) {
       assert.equal((await api(route, 'GET', undefined, undefined, subject)).status, 403);
     }
+  }
+  for (const route of ['/reports/revenue?from=2026-12-19&to=2026-12-19', '/reports/payroll?from=2026-12-19&to=2026-12-19']) {
+    assert.equal((await api(route, 'GET', undefined, undefined, null)).status, 401);
+    assert.equal((await api(route, 'GET', undefined, undefined, 'demo-locked')).status, 403);
+    assert.equal((await api(route, 'GET', undefined, undefined, 'u1')).status, 200);
+    assert.equal((await api(route + '&staffId=u2', 'GET', undefined, undefined, 'u1')).status, 403);
   }
 });
 

@@ -161,3 +161,46 @@ test('API errors retain conflict targets and validation fields', async (t) => {
     fields: { phoneRaw: 'Chọn hồ sơ hiện có.' },
   });
 });
+
+test('session user accepts active staff with null email and rejects locked accounts', async (t) => {
+  const { getSessionUser } = await import('./adminApi.ts');
+  const signal = new AbortController().signal;
+  const staff = { id: 'u1', fullName: 'Linh', email: null, role: 'staff', isActive: true };
+  let response = json(staff);
+  t.mock.method(globalThis, 'fetch', async () => response);
+  assert.deepEqual(await getSessionUser(signal), staff);
+  response = json({ ...staff, isActive: false });
+  await assert.rejects(getSessionUser(signal), { status: 403 });
+});
+
+test('cancelBill sends optional reason with Idempotency-Key and getBills/getCustomersPage send filters', async (t) => {
+  const { cancelBill, getBills, getCustomersPage } = await import('./adminApi.ts');
+  const signal = new AbortController().signal;
+  const calls = t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path.startsWith('/api/bills/')) return json({ id: 'b1', status: 'cancelled' });
+    if (path.startsWith('/api/bills?')) return json({ items: [{ id: 'b3', status: 'cancelled' }], nextCursor: null });
+    return json({ items: [{ id: 'c1' }], nextCursor: 'next-c1' });
+  });
+
+  await cancelBill('b1', 'Nhập nhầm tiền', 'cancel-key', signal);
+  await cancelBill('b2', '   ', 'cancel-empty', signal);
+  const cancelled = await getBills({ status: 'cancelled', from: '2026-12-01' }, signal);
+  const page = await getCustomersPage('linh', 'prev-cursor', signal);
+  assert.equal(cancelled.length, 1);
+  assert.equal(page.nextCursor, 'next-c1');
+
+  const [[cancelPath, cancelInit], [emptyPath, emptyInit], [billsPath], [customersPath]] = calls.mock.calls.map(({ arguments: args }) => args);
+  assert.equal(cancelPath, '/api/bills/b1/cancel');
+  assert.equal(cancelInit.method, 'POST');
+  assert.equal(cancelInit.headers['Idempotency-Key'], 'cancel-key');
+  assert.deepEqual(JSON.parse(cancelInit.body), { reason: 'Nhập nhầm tiền' });
+  assert.equal(emptyPath, '/api/bills/b2/cancel');
+  assert.deepEqual(JSON.parse(emptyInit.body), {});
+  const billParams = new URLSearchParams(billsPath.split('?')[1]);
+  assert.equal(billParams.get('status'), 'cancelled');
+  assert.equal(billParams.get('from'), '2026-12-01');
+  const params = new URLSearchParams(customersPath.split('?')[1]);
+  assert.equal(params.get('limit'), '10');
+  assert.equal(params.get('q'), 'linh');
+  assert.equal(params.get('cursor'), 'prev-cursor');
+});

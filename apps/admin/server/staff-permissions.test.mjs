@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { maskPhone } from '../shared/phone.ts';
+import { setup } from './admin-test-harness.mjs';
+import { hashPassword } from './password.ts';
+
+test('maskPhone hides the middle digits like 093xxx8907', () => {
+  assert.equal(maskPhone('0931238907'), '093xxx8907');
+  assert.equal(maskPhone('093 123 8907'), '093xxx8907');
+  assert.equal(maskPhone('+84 93 123 8907'), '093xxx8907');
+  assert.equal(maskPhone('09312348907'), '093xxx8907');
+  assert.equal(maskPhone(''), '');
+  assert.equal(maskPhone(null), '');
+  assert.equal(maskPhone('12345'), '12xxx');
+});
+
+test('staff can sign in with credentials while locked staff cannot', async (t) => {
+  // clock() is 2026-12-19T17:05:00Z = 2026-12-20 00:05 Asia/Ho_Chi_Minh.
+  const { request, sqlite } = setup(t);
+  const password = 'staff-password-15chars!';
+  const hash = await hashPassword(password);
+  sqlite.prepare("INSERT INTO users (id, full_name, email_normalized, phone_raw, phone_normalized, role) VALUES ('u-login', 'Staff Login', NULL, '0931238907', '0931238907', 'staff')").run();
+  sqlite.prepare('INSERT INTO admin_credentials (user_id, username, password_hash) VALUES (?, ?, ?)').run('u-login', 'staff_ok', hash);
+  sqlite.prepare('UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?').run(hash, 'u3');
+
+  const signIn = (username) => request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: 'https://preview.example.invalid', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+
+  const ok = await signIn('staff_ok');
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get('Set-Cookie').split(';')[0];
+  const me = await request('/api/me', { headers: { Cookie: cookie } });
+  assert.equal(me.status, 200);
+  const meJson = await me.json();
+  assert.equal(meJson.data.role, 'staff');
+  assert.equal(meJson.data.email, null);
+
+  assert.equal((await signIn('fixture-u3')).status, 401);
+});
+
+test('staff permissions scope revenue, appointments (<= tomorrow), masked phones, bills, reports, and deny settings/customers', async (t) => {
+  // clock() is 2026-12-19T17:05:00Z => Vietnam date is 2026-12-20, so tomorrow is 2026-12-21.
+  const { api, sqlite } = setup(t);
+  sqlite.prepare("UPDATE customers SET phone_raw = '0931238907', phone_normalized = '0931238907' WHERE id = 'c1'").run();
+  sqlite.prepare("INSERT INTO customers (id, full_name, name_search, phone_raw, phone_normalized) VALUES ('c-future', 'Khách Ngày Kia', 'khách ngày kia', '0987654321', '0987654321')").run();
+  sqlite.prepare("INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, status, created_by) VALUES ('a-tomorrow', 'c-future', '2026-12-21', '10:00', 'organic', 0, 'active', 'u0')").run();
+  sqlite.prepare("INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, status, created_by) VALUES ('a-after', 'c-future', '2026-12-22', '10:00', 'organic', 0, 'active', 'u0')").run();
+
+  // Rule 2 & 3: appointments <= 2026-12-21 and phone masked, no raw phone search probing.
+  const appts = await api('/appointments', 'GET', undefined, undefined, 'u1');
+  assert.equal(appts.status, 200);
+  const ids = appts.data.items.map((row) => row.id);
+  assert.ok(ids.includes('a-tomorrow'));
+  assert.ok(!ids.includes('a-after'));
+  assert.equal(appts.data.items.find((row) => row.id === 'a1').customer.phoneRaw, '093xxx8907');
+  assert.equal((await api('/appointments/a-tomorrow', 'GET', undefined, undefined, 'u1')).status, 200);
+  assert.equal((await api('/appointments/a-after', 'GET', undefined, undefined, 'u1')).status, 404);
+  assert.equal((await api('/appointments?from=2026-12-22', 'GET', undefined, undefined, 'u1')).data.items.length, 0);
+  assert.equal((await api('/appointments?q=0931238907', 'GET', undefined, undefined, 'u1')).data.items.length, 0);
+  assert.equal((await api('/appointments?q=Khách', 'GET', undefined, undefined, 'u1')).status, 200);
+
+  // Admin still sees 2026-12-22 and full raw phone.
+  const adminAppts = await api('/appointments');
+  assert.ok(adminAppts.data.items.some((row) => row.id === 'a-after'));
+  assert.equal(adminAppts.data.items.find((row) => row.id === 'a1').customer.phoneRaw, '0931238907');
+
+  // Rule 4: staff sees only own pending/approved bills by default, and own cancelled bills with reason.
+  const bills = await api('/bills', 'GET', undefined, undefined, 'u1');
+  assert.equal(bills.status, 200);
+  assert.ok(bills.data.items.length > 0);
+  assert.ok(bills.data.items.every((bill) => bill.staffId === 'u1' && ['pending', 'approved'].includes(bill.status)));
+  assert.equal(bills.data.items.find((bill) => bill.id === 'b1').customer.phoneRaw, '093xxx8907');
+  assert.equal((await api('/bills?staffId=u2', 'GET', undefined, undefined, 'u1')).status, 403);
+  assert.equal((await api('/bills/b2', 'GET', undefined, undefined, 'u1')).status, 404);
+  const cancelledList = await api('/bills?status=cancelled', 'GET', undefined, undefined, 'u1');
+  assert.equal(cancelledList.status, 200);
+  assert.ok(cancelledList.data.items.every((bill) => bill.staffId === 'u1' && bill.status === 'cancelled'));
+  const ownCancelled = await api('/bills/b3', 'GET', undefined, undefined, 'u1');
+  assert.equal(ownCancelled.status, 200);
+  assert.equal(ownCancelled.data.status, 'cancelled');
+  assert.ok(ownCancelled.data.cancelReason);
+  assert.equal((await api('/bills/b3', 'GET', undefined, undefined, 'u2')).status, 404);
+
+  // Rule 1 & 5: own today revenue, own revenue/payroll reports, no customers.
+  const today = await api('/today', 'GET', undefined, undefined, 'u1');
+  assert.equal(today.status, 200);
+  assert.equal(today.data.pendingBills.every((bill) => bill.staffId === 'u1'), true);
+  assert.equal(today.data.upcomingAppointments.every((row) => !/\d{10}/.test(row.customer.phoneRaw)), true);
+  const revenue = await api('/reports/revenue?from=2026-12-19&to=2026-12-19', 'GET', undefined, undefined, 'u1');
+  assert.equal(revenue.status, 200);
+  assert.equal(revenue.data.revenueVnd, 410000);
+  const payroll = await api('/reports/payroll?from=2026-12-19&to=2026-12-19', 'GET', undefined, undefined, 'u1');
+  assert.equal(payroll.status, 200);
+  assert.deepEqual(payroll.data.items.map((row) => row.staffId), ['u1']);
+
+  // Rule 5 & 6: customers, settings, staff list, audit history, and writes denied.
+  for (const denied of ['/customers', '/customers/c1', '/store', '/users', '/audit-history', '/staff']) {
+    assert.equal((await api(denied, 'GET', undefined, undefined, 'u1')).status, 403, denied);
+  }
+  assert.equal((await api('/bills/b1/cancel', 'POST', { reason: 'Không được phép' }, 'staff-cancel', 'u1')).status, 403);
+  assert.equal((await api('/bills/b2/approve', 'POST', {}, 'staff-approve', 'u1')).status, 403);
+  assert.equal((await api('/auth/password', 'POST', { currentPassword: 'x'.repeat(16), newPassword: 'y'.repeat(16) }, undefined, 'u1')).status, 403);
+});
+
+test('admin can cancel both pending and approved bills (reason optional) and cancelled bills remain viewable', async (t) => {
+  const { api } = setup(t);
+  const before = (await api('/reports/revenue?from=2026-12-19&to=2026-12-19')).data;
+  assert.equal(before.revenueVnd, 410000);
+
+  const cancelledApproved = await api('/bills/b1/cancel', 'POST', {}, 'cancel-approved');
+  assert.equal(cancelledApproved.status, 200);
+  assert.equal(cancelledApproved.data.status, 'cancelled');
+  assert.equal(cancelledApproved.data.cancelReason, 'Không ghi lý do');
+
+  const cancelledPending = await api('/bills/b2/cancel', 'POST', { reason: 'Nhập sai lịch\nĐã báo khách' }, 'cancel-pending');
+  assert.equal(cancelledPending.status, 200);
+  assert.equal(cancelledPending.data.status, 'cancelled');
+  assert.equal(cancelledPending.data.cancelReason, 'Nhập sai lịch\nĐã báo khách');
+
+  const after = (await api('/reports/revenue?from=2026-12-19&to=2026-12-19')).data;
+  assert.equal(after.revenueVnd, 0);
+  assert.equal(after.approvedCount, 0);
+  assert.equal((await api('/bills')).data.items.length, 0);
+
+  const allCancelled = await api('/bills?status=cancelled');
+  assert.equal(allCancelled.status, 200);
+  assert.equal(allCancelled.data.items.find((bill) => bill.id === 'b1').cancelReason, 'Không ghi lý do');
+  assert.equal(allCancelled.data.items.find((bill) => bill.id === 'b2').cancelReason, 'Nhập sai lịch\nĐã báo khách');
+});

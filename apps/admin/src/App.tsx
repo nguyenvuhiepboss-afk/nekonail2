@@ -17,6 +17,7 @@ import Calendar, { EditAppointment } from './Calendar';
 import Home from './Home';
 import { Icon, IconDefinitions, type IconName } from './Icons';
 import {
+  addDays,
   displayDate,
   localDay,
   localTime,
@@ -57,18 +58,23 @@ type Overlay =
 function Nav({
   current,
   desktop,
+  items,
   navigate,
 }: {
   current: Page;
   desktop?: boolean;
+  items: readonly (typeof pages)[number][];
   navigate: (id: Page) => void;
 }) {
+  const navClass = desktop
+    ? 'side-nav'
+    : `bottom-nav${items.length === 4 ? ' nav-four' : ''}`;
   return (
     <nav
-      className={desktop ? 'side-nav' : 'bottom-nav'}
+      className={navClass}
       aria-label={desktop ? 'Điều hướng máy tính' : 'Điều hướng điện thoại'}
     >
-      {pages.map((page) => (
+      {items.map((page) => (
         <button
           type="button"
           key={page.id}
@@ -124,15 +130,22 @@ export default function App({
 }) {
   const [now, setNow] = useState(() => new Date());
   const today = data.today?.date ?? localDay(now);
+  const isStaff = session?.user.role === 'staff';
+  const navPages = isStaff ? pages.filter((item) => item.id !== 'settings') : pages;
+  const maxStaffDay = addDays(today, 1);
+  const visibleAppointments = isStaff
+    ? data.appointments.filter((row) => row.appointmentDate <= maxStaffDay)
+    : data.appointments;
   const [page, setPage] = useState<Page>('home');
-  const waitingForPage = !workspaceReady && (page === 'bills' || page === 'reports');
+  const activePage: Page = isStaff && page === 'settings' ? 'home' : page;
+  const waitingForPage = !workspaceReady && (activePage === 'bills' || activePage === 'reports');
   const [accountRevision, setAccountRevision] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>();
   const [extraDays, setExtraDays] = useState<string[]>([]);
   const days = [
     ...new Set([
       ...extraDays,
-      ...data.appointments
+      ...visibleAppointments
         .filter((row) => row.status === 'active')
         .map((row) => row.appointmentDate),
     ]),
@@ -180,19 +193,19 @@ export default function App({
     };
   }, []);
   useLayoutEffect(() => {
-    if (previousPage.current !== page && !waitingForPage) {
-      if (page !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
-      if (page !== 'calendar' || !calendarJump.focus)
+    if (previousPage.current !== activePage && !waitingForPage) {
+      if (activePage !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
+      if (activePage !== 'calendar' || !calendarJump.focus)
         document
-          .getElementById(`title-${page}`)
+          .getElementById(`title-${activePage}`)
           ?.focus({ preventScroll: true });
-      previousPage.current = page;
+      previousPage.current = activePage;
     }
     if (!overlay && fallbackFocus.current) {
-      document.getElementById(`title-${page}`)?.focus({ preventScroll: true });
+      document.getElementById(`title-${activePage}`)?.focus({ preventScroll: true });
       fallbackFocus.current = false;
     }
-  }, [page, calendarJump.focus, overlay, waitingForPage]);
+  }, [activePage, calendarJump.focus, overlay, waitingForPage]);
 
   function notify(message: string) {
     setToast(message);
@@ -386,6 +399,7 @@ export default function App({
       );
     }
     if (overlay.type === 'customer') {
+      if (isStaff) return null;
       const { customer } = overlay;
       return (
         <Dialog title={`Khách hàng · ${customer.fullName}`} onClose={close}>
@@ -407,6 +421,7 @@ export default function App({
               queue={queue}
               onMove={(id) => setOverlay({ ...overlay, id })}
               revoke={session.revoke}
+              canViewPhotos
               upload={live?.actions.upload}
               retryPhotos={overlay.retryPhotos}
               approve={
@@ -420,6 +435,22 @@ export default function App({
                       ? 'Bill đã được duyệt ở phiên khác.'
                       : 'Đã duyệt bill.',
                   );
+                })
+              }
+              cancel={
+                live &&
+                (async (reason) => {
+                  const wasApproved = bill?.status === 'approved';
+                  const { data: refreshed } =
+                    await live.actions.cancelBill(overlay.id, reason);
+                  if (wasApproved) {
+                    fallbackFocus.current = true;
+                    close();
+                    notify('Đã hủy bill đã duyệt.');
+                  } else {
+                    afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
+                    notify('Đã hủy bill.');
+                  }
                 })
               }
             />
@@ -439,6 +470,18 @@ export default function App({
                   demo.approveBill(bill.id);
                   afterApproval(bill.id, queue, data.bills);
                   notify('Đã duyệt bill mẫu.');
+                }}
+                onCancel={(reason) => {
+                  const wasApproved = bill.status === 'approved';
+                  demo.cancelBill(bill.id, reason);
+                  if (wasApproved) {
+                    fallbackFocus.current = true;
+                    close();
+                    notify('Đã hủy bill đã duyệt mẫu.');
+                  } else {
+                    afterApproval(bill.id, queue, data.bills);
+                    notify('Đã hủy bill mẫu.');
+                  }
                 }}
               />
             )
@@ -526,13 +569,20 @@ export default function App({
       <div className="app">
         <aside className="sidebar">
           <Brand desktop />
-          <Nav current={page} desktop navigate={navigate} />
+          <Nav current={activePage} desktop items={navPages} navigate={navigate} />
           <div className="sidebar-foot">
             {demo ? (
               <>
                 Bản mẫu giao diện
                 <br />
                 Dữ liệu minh họa
+              </>
+            ) : isStaff && session ? (
+              <>
+                <div>Nhân viên · {session.user.fullName}</div>
+                <button className="secondary full sidebar-logout" type="button" onClick={session.logout}>
+                  Đăng xuất
+                </button>
               </>
             ) : live ? (
               'Quản trị cửa hàng'
@@ -544,17 +594,24 @@ export default function App({
         <main className="main">
           <div className="topline">
             <Brand />
-            <span
-              className="avatar"
-              role="img"
-              aria-label={
-                session
-                  ? `Tài khoản Quản trị: ${session.user.fullName}`
-                  : 'Tài khoản quản lý mẫu'
-              }
-            >
-              N
-            </span>
+            <div className="topline-actions">
+              {isStaff && session && (
+                <button className="secondary topline-logout" type="button" onClick={session.logout}>
+                  Đăng xuất
+                </button>
+              )}
+              <span
+                className="avatar"
+                role="img"
+                aria-label={
+                  session
+                    ? `Tài khoản ${isStaff ? 'Nhân viên' : 'Quản trị'}: ${session.user.fullName}`
+                    : 'Tài khoản quản lý mẫu'
+                }
+              >
+                {session ? session.user.fullName.trim()[0]?.toLocaleUpperCase('vi') || 'N' : 'N'}
+              </span>
+            </div>
           </div>
           {refreshState && (
             <div className="selection-note">
@@ -576,15 +633,16 @@ export default function App({
               )}
             </div>
           )}
-          {page === 'home' && (
+          {activePage === 'home' && (
             <Home
               today={today}
               localTime={localTime(now)}
-              appointments={data.appointments}
+              appointments={visibleAppointments}
               bills={data.bills}
               summary={data.today?.date === today ? data.today : undefined}
               workspaceReady={workspaceReady}
               demo={!!demo}
+              isStaff={isStaff}
               showCalendar={() => goCalendar()}
               addAppointment={
                 writable ? () => goCalendar({ focus: true }) : undefined
@@ -595,9 +653,9 @@ export default function App({
               showPending={showPending}
             />
           )}
-          {page === 'calendar' && (
+          {activePage === 'calendar' && (
             <Calendar
-              appointments={data.appointments}
+              appointments={visibleAppointments}
               days={days}
               today={today}
               jump={calendarJump}
@@ -622,20 +680,23 @@ export default function App({
               bill={fromAppointment}
             />
           )}
-          {page === 'bills' && workspaceReady && (
+          {activePage === 'bills' && workspaceReady && (
             <Bills
               rows={visibleBills}
               filters={filters}
               setFilters={setFilters}
               users={billUsers}
               demo={!!demo}
+              isStaff={isStaff}
+              session={session}
               onCreate={
                 writable ? () => goCalendar({ choose: true }) : undefined
               }
-              open={(id) =>
+              open={(id, billCode) =>
                 setOverlay({
                   type: 'bill',
                   id,
+                  billCode,
                   queue: visibleBills
                     .filter((bill) => bill.status === 'pending')
                     .map((bill) => bill.id),
@@ -643,16 +704,17 @@ export default function App({
               }
             />
           )}
-          {page === 'reports' && workspaceReady && (
+          {activePage === 'reports' && workspaceReady && (
             <Reports
               data={data}
               demo={demo}
               today={today}
+              isStaff={isStaff}
               session={session}
               openCustomer={(customer) => setOverlay({ type: 'customer', customer })}
             />
           )}
-          {page === 'settings' && (
+          {activePage === 'settings' && !isStaff && (
             <Settings
               demo={demo}
               session={session}
@@ -664,7 +726,7 @@ export default function App({
             />
           )}
         </main>
-        <Nav current={page} navigate={navigate} />
+        <Nav current={activePage} items={navPages} navigate={navigate} />
       </div>
       {renderOverlay()}
       <div className="toast-region" role="status" aria-live="polite">
@@ -680,6 +742,8 @@ function ApiBillDetail({
   onMove,
   revoke,
   approve,
+  cancel,
+  canViewPhotos = false,
   upload,
   retryPhotos,
 }: {
@@ -688,6 +752,8 @@ function ApiBillDetail({
   onMove: (id: string) => void;
   revoke: Session['revoke'];
   approve?: () => Promise<void>;
+  cancel?: (reason: string) => Promise<void>;
+  canViewPhotos?: boolean;
   upload?: AdminActions['upload'];
   retryPhotos?: ReadonlyMap<string, Blob>;
 }) {
@@ -727,8 +793,9 @@ function ApiBillDetail({
         queue={queue}
         onMove={onMove}
         onApprove={approve}
+        onCancel={cancel}
         demoPhoto={
-          upload && ((imageId) => ({ url: billImageUrl(id, imageId) }))
+          canViewPhotos ? (imageId) => ({ url: billImageUrl(id, imageId) }) : undefined
         }
         uploadPhoto={
           upload && ((image, blob, key) => upload(id, image.id, blob, key))
