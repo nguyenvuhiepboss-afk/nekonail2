@@ -206,6 +206,24 @@ export function useDemo() {
     }));
   }
 
+  function cancelBill(id: string, reason = '') {
+    const cancelledAt = new Date().toISOString();
+    const cancelReason = reason.trim() || 'Không ghi lý do';
+    setData((current) => ({
+      ...current,
+      bills: current.bills.map((bill) =>
+        bill.id === id && bill.status !== 'cancelled'
+          ? {
+              ...bill,
+              status: 'cancelled',
+              cancelledAt,
+              cancelReason,
+            }
+          : bill,
+      ),
+    }));
+  }
+
   function addUser(draft: AccountDraft): string | undefined {
     const email = draft.email?.trim().toLowerCase() || null;
     const phoneRaw = draft.phoneRaw?.trim() || undefined;
@@ -256,6 +274,7 @@ export function useDemo() {
     changeAppointment,
     addBill,
     approveBill,
+    cancelBill,
     addUser,
     changeCommission,
   };

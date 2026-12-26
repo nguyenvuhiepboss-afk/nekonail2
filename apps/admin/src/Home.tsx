@@ -18,6 +18,7 @@ export default function Home({
   summary,
   workspaceReady,
   demo,
+  isStaff = false,
   showCalendar,
   addAppointment,
   chooseBill,
@@ -30,6 +31,7 @@ export default function Home({
   summary?: TodaySummary;
   workspaceReady: boolean;
   demo: boolean;
+  isStaff?: boolean;
   showCalendar: () => void;
   addAppointment?: () => void;
   chooseBill?: () => void;
@@ -67,7 +69,7 @@ export default function Home({
       {workspaceReady && (
         <div className="metrics home-metrics">
           <Metric
-            label="Doanh thu hôm nay"
+            label={isStaff ? 'Doanh thu của tôi hôm nay' : 'Doanh thu hôm nay'}
             value={compactMoney(revenue)}
             caption={`${summary?.approvedCount ?? approved.length} bill đã duyệt`}
             featured

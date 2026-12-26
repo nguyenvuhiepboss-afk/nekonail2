@@ -3,6 +3,7 @@ import {
   ApiError,
   approveBill,
   cancelAppointment,
+  cancelBill,
   getBill,
   normalizeAccountDraft,
   saveAppointment,
@@ -144,6 +145,15 @@ export function useAdminActions({
         });
         return { result, data: undefined, alreadyApproved: true };
       }
+    },
+    cancelBill(id: string, reason: string) {
+      const body = { reason };
+      return write(
+        `cancel-bill:${id}`,
+        body,
+        (key) => cancelBill(id, reason, key, signal),
+        showSavedBill,
+      );
     },
     async upload(billId: string, imageId: string, blob: Blob, key: string) {
       try {
