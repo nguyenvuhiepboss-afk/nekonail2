@@ -305,12 +305,14 @@ export function CreateBill({
   appointment,
   today,
   staff,
+  lockedStaffId,
   demo,
   onSave,
 }: {
   appointment: AppointmentRow;
   today: string;
   staff: StaffMember[];
+  lockedStaffId?: string;
   demo: boolean;
   onSave: (
     draft: BillDraft,
@@ -318,6 +320,9 @@ export function CreateBill({
     progress: (message: string) => void,
   ) => Promise<void> | void;
 }) {
+  const lockedStaff = lockedStaffId
+    ? staff.find((user) => user.id === lockedStaffId)?.fullName ?? 'Nhân viên hiện tại'
+    : undefined;
   const [amount, setAmount] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const uploadKeys = useRef<string[]>([]);
@@ -347,7 +352,7 @@ export function CreateBill({
           onSave(
             {
               appointmentId: appointment.id,
-              staffId: String(fields.get('staff')),
+              staffId: lockedStaffId ?? String(fields.get('staff')),
               businessDate: String(fields.get('date')),
               totalAmountVnd: amountOf(amount),
               paymentMethod: fields.get('payment') as Payment,
@@ -403,16 +408,23 @@ export function CreateBill({
             </select>
           </Field>
         </div>
-        <Field label="Nhân viên làm" error={action.fieldErrors.staff}>
-          <select id="bill-staff" name="staff" required defaultValue="">
-            <option value="">Chọn nhân viên</option>
-            {staff.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.fullName}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {lockedStaffId ? (
+          <div className="card pad">
+            <strong>Nhân viên làm</strong>
+            <div className="row-label">{lockedStaff}</div>
+          </div>
+        ) : (
+          <Field label="Nhân viên làm" error={action.fieldErrors.staff}>
+            <select id="bill-staff" name="staff" required defaultValue="">
+              <option value="">Chọn nhân viên</option>
+              {staff.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.fullName}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field
           label="Ảnh trong bill"
           error={action.fieldErrors.photos}

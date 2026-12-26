@@ -25,7 +25,7 @@ import { useFormAction } from './useFormAction';
 const permission = {
   admin: 'Lịch hẹn, bill và duyệt/hủy bill, báo cáo, lương, khách hàng, cài đặt.',
   staff:
-    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ; SĐT khách bị che (vd 093xxx8907); bill chỉ xem bill đã duyệt, chờ duyệt và đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); ẩn Cài đặt; tự đổi mật khẩu của mình.',
+    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ (chỉ ghi bill, không sửa hoặc hủy lịch); SĐT khách bị che (vd 093xxx8907); bill ghi mới và xem bill đã duyệt, chờ duyệt, đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); Cài đặt chỉ có Đổi mật khẩu và Đăng xuất.',
 };
 
 const staffDialogTitles = {
@@ -36,10 +36,11 @@ const staffDialogTitles = {
 type StaffDialog = keyof typeof staffDialogTitles;
 
 export default function Settings({
-  demo, session, actions, accountRevision, today, openAccount, notify,
+  demo, session, isStaff = false, actions, accountRevision, today, openAccount, notify,
 }: {
   demo?: Demo;
   session?: AdminReadSession & { user: User; logout: () => void };
+  isStaff?: boolean;
   actions?: AdminActions;
   accountRevision: number;
   today: string;
@@ -50,6 +51,29 @@ export default function Settings({
   const [staffDialog, setStaffDialog] = useState<{ user: User; action: StaffDialog }>();
   const [localAccountRevision, setLocalAccountRevision] = useState(0);
   const setAccountRevisionSafe = () => setLocalAccountRevision((value) => value + 1);
+
+  if (isStaff && session) {
+    return (
+      <section className="page active" id="page-settings" aria-labelledby="title-settings">
+        <Heading
+          kicker="Thiết lập"
+          title="Cài đặt"
+          subtitle="Đổi mật khẩu và đăng xuất"
+          id="title-settings"
+          demo={!!demo}
+        />
+        <div className="session-actions">
+          <button className="secondary" type="button" onClick={() => setPasswordOpen(true)}>Đổi mật khẩu</button>
+          <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
+        </div>
+        {passwordOpen && (
+          <Dialog title="Đổi mật khẩu" onClose={() => setPasswordOpen(false)}>
+            <PasswordForm session={session} />
+          </Dialog>
+        )}
+      </section>
+    );
+  }
 
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
