@@ -102,7 +102,117 @@ test('staff permissions scope revenue, appointments (<= tomorrow), masked phones
   }
   assert.equal((await api('/bills/b1/cancel', 'POST', { reason: 'Không được phép' }, 'staff-cancel', 'u1')).status, 403);
   assert.equal((await api('/bills/b2/approve', 'POST', {}, 'staff-approve', 'u1')).status, 403);
-  assert.equal((await api('/auth/password', 'POST', { currentPassword: 'x'.repeat(16), newPassword: 'y'.repeat(16) }, undefined, 'u1')).status, 403);
+  assert.equal((await api('/users/u1/reset-password', 'POST', {}, 'staff-reset', 'u1')).status, 403);
+});
+
+test('staff default password initializes on create, supports self-change and admin reset', async (t) => {
+  const defaultPassword = 'DefaultStaffPassword#2026';
+  const customPassword = 'CustomStaffPassword#2026!';
+  const { api, request, sqlite } = setup(t, { defaultStaffPassword: defaultPassword });
+
+  const signIn = (username, password) => request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: 'https://preview.example.invalid', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+
+  // Creating a staff user initializes login credentials using admin-chosen username + default password.
+  const created = await api('/users', 'POST', {
+    fullName: 'Nhân viên Mới',
+    username: '  Linh.Nail  ',
+    phoneRaw: '0931 238 907',
+    role: 'staff',
+  }, 'create-staff-default');
+  assert.equal(created.status, 201);
+  assert.equal(created.data.hasLogin, true);
+  assert.equal(created.data.username, 'linh.nail');
+  assert.equal(created.data.email, null);
+
+  // Duplicate username is rejected cleanly.
+  const duplicateUser = await api('/users', 'POST', {
+    fullName: 'Nhân viên Trùng',
+    username: 'linh.nail',
+    phoneRaw: '0931 238 908',
+    role: 'staff',
+  }, 'create-staff-dup');
+  assert.equal(duplicateUser.status, 409);
+  assert.equal(duplicateUser.error.code, 'USERNAME_EXISTS');
+
+  // Missing username is rejected on staff creation.
+  assert.equal((await api('/users', 'POST', {
+    fullName: 'Thiếu Username',
+    phoneRaw: '0931 238 909',
+    role: 'staff',
+  }, 'create-staff-no-username')).status, 422);
+
+  const staffId = created.data.id;
+  const firstLogin = await signIn('linh.nail', defaultPassword);
+  assert.equal(firstLogin.status, 200);
+  const firstCookie = firstLogin.headers.get('Set-Cookie').split(';')[0];
+
+  // Staff can change their own password.
+  const changed = await request('/api/auth/password', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://preview.example.invalid',
+      'Content-Type': 'application/json',
+      Cookie: firstCookie,
+    },
+    body: JSON.stringify({ currentPassword: defaultPassword, newPassword: customPassword }),
+  });
+  assert.equal(changed.status, 200);
+  assert.equal((await signIn('linh.nail', defaultPassword)).status, 401);
+
+  const customLogin = await signIn('linh.nail', customPassword);
+  assert.equal(customLogin.status, 200);
+  const customCookie = customLogin.headers.get('Set-Cookie').split(';')[0];
+
+  // Admin resets staff password back to default, keeping existing username and revoking old session.
+  const reset = await api(`/users/${staffId}/reset-password`, 'POST', {}, 'reset-staff-1');
+  assert.equal(reset.status, 200);
+  assert.equal(reset.data.hasLogin, true);
+  assert.equal(reset.data.username, 'linh.nail');
+  assert.equal((await request('/api/me', { headers: { Cookie: customCookie } })).status, 401);
+  assert.equal((await signIn('linh.nail', customPassword)).status, 401);
+  assert.equal((await signIn('linh.nail', defaultPassword)).status, 200);
+
+  // Admin accounts cannot be reset by the staff reset endpoint.
+  assert.equal((await api('/users/u0/reset-password', 'POST', {}, 'reset-admin')).status, 422);
+
+  // Audit records user.password.reset without storing any password text.
+  const auditRow = sqlite.prepare("SELECT change_summary FROM audit_log WHERE action = 'user.password.reset' AND entity_id = ?").get(staffId);
+  assert.ok(auditRow);
+  assert.equal(auditRow.change_summary.includes(defaultPassword), false);
+});
+
+test('missing or weak defaultStaffPassword fails closed on staff create and reset', async (t) => {
+  const { api } = setup(t);
+  const missingCreate = await api('/users', 'POST', {
+    fullName: 'Chưa Có Mật Khẩu',
+    username: 'mai.nail',
+    phoneRaw: '0911 222 333',
+    role: 'staff',
+  }, 'create-no-default');
+  assert.equal(missingCreate.status, 503);
+  assert.equal(missingCreate.error.code, 'DEFAULT_PASSWORD_MISSING');
+
+  const withDefault = setup(t, { defaultStaffPassword: 'DefaultStaffPassword#2026' });
+  withDefault.sqlite.prepare("INSERT INTO users (id, full_name, email_normalized, phone_raw, phone_normalized, role) VALUES ('u-legacy', 'Cũ', NULL, '0911 222 555', '0911222555', 'staff')").run();
+  assert.equal((await withDefault.api('/users/u-legacy/reset-password', 'POST', {}, 'legacy-no-user')).status, 422);
+  const legacyReset = await withDefault.api('/users/u-legacy/reset-password', 'POST', { username: 'cu.nail' }, 'legacy-with-user');
+  assert.equal(legacyReset.status, 200);
+  assert.equal(legacyReset.data.username, 'cu.nail');
+  assert.equal(legacyReset.data.hasLogin, true);
+
+  const weak = setup(t, { defaultStaffPassword: 'short' });
+  const weakCreated = await weak.api('/users', 'POST', {
+    fullName: 'Weak',
+    username: 'weak.nail',
+    phoneRaw: '0911 222 444',
+    role: 'staff',
+  }, 'create-weak-default');
+  assert.equal(weakCreated.status, 503);
+  assert.equal(weakCreated.error.code, 'DEFAULT_PASSWORD_INVALID');
 });
 
 test('admin can cancel both pending and approved bills (reason optional) and cancelled bills remain viewable', async (t) => {

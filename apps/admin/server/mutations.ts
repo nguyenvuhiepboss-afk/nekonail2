@@ -254,21 +254,29 @@ export class AdminMutations {
       role: User['role'];
     },
     day: string,
+    initialCredential?: { username: string; passwordHash: string },
   ) {
     const id = crypto.randomUUID();
     const { fullName, email, phoneRaw, phoneNormalized, role } = input;
-    const payload = { fullName, email, phoneRaw, role };
+    const username = initialCredential?.username ?? null;
+    const payload = { fullName, email, phoneRaw, role, ...(username !== null && { username }) };
     const result = await this.execute('user.create', 'user', '', id, payload,
       [
         `(? IS NULL OR NOT EXISTS (SELECT 1 FROM users WHERE email_normalized = ?))
-         AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM users WHERE phone_normalized = ?))`,
-        email, email, phoneNormalized, phoneNormalized,
+         AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM users WHERE phone_normalized = ?))
+         AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM admin_credentials WHERE username = ?))`,
+        email, email, phoneNormalized, phoneNormalized, username, username,
       ],
       (attempt) => [[
         `INSERT INTO users (id, full_name, email_normalized, phone_raw, phone_normalized, role)
          SELECT ?, ?, ?, ?, ?, ? WHERE ` + ownAttempt,
         id, fullName, email, phoneRaw, phoneNormalized, role, attempt,
       ]],
+      initialCredential ? (attempt) => [[
+        `INSERT INTO admin_credentials (user_id, username, password_hash)
+         SELECT ?, ?, ? WHERE ` + ownAttempt + ` AND EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+        id, initialCredential.username, initialCredential.passwordHash, attempt, id,
+      ]] : undefined,
     );
     if (!result) {
       if (email !== null && await this.query(['SELECT id FROM users WHERE email_normalized = ?', email]).first()) {
@@ -277,10 +285,81 @@ export class AdminMutations {
       if (phoneNormalized !== null && await this.query(['SELECT id FROM users WHERE phone_normalized = ?', phoneNormalized]).first()) {
         throw new ApiProblem(409, 'PHONE_EXISTS', 'Số điện thoại đã được cấp tài khoản.');
       }
+      if (username !== null && await this.query(['SELECT user_id FROM admin_credentials WHERE username = ?', username]).first()) {
+        throw new ApiProblem(409, 'USERNAME_EXISTS', 'Tên đăng nhập đã được dùng cho tài khoản khác.', {
+          fields: { username: 'Tên đăng nhập đã được dùng cho tài khoản khác.' },
+        });
+      }
       changed();
     }
     return Response.json({ data: await this.repository.getUser(result.id, day) },
       { status: result.replayed ? 200 : 201 });
+  }
+
+  async resetStaffPassword(id: string, passwordHash: string, day: string, requestedUsername?: string) {
+    const now = this.clock.toISOString();
+    const desired = requestedUsername ?? null;
+    const payload = desired !== null ? { reset: true, username: desired } : { reset: true };
+    const result = await this.execute(
+      'user.password.reset',
+      'user',
+      id,
+      id,
+      payload,
+      [
+        `EXISTS (
+          SELECT 1 FROM users u
+          LEFT JOIN admin_credentials c ON c.user_id = u.id
+          WHERE u.id = ? AND u.role = 'staff' AND u.is_service_account = 0
+            AND coalesce(c.username, ?) IS NOT NULL
+            AND (
+              c.user_id IS NOT NULL
+              OR NOT EXISTS (
+                SELECT 1 FROM admin_credentials other
+                WHERE other.username = ? AND other.user_id <> u.id
+              )
+            )
+        )`,
+        id, desired, desired,
+      ],
+      (attempt) => [[
+        `INSERT INTO admin_credentials (user_id, username, password_hash, password_changed_at)
+         SELECT u.id, coalesce(existing.username, ?), ?, ?
+         FROM users u
+         LEFT JOIN admin_credentials existing ON existing.user_id = u.id
+         WHERE u.id = ? AND u.role = 'staff' AND u.is_service_account = 0 AND ${ownAttempt}
+         ON CONFLICT(user_id) DO UPDATE SET
+           password_hash = excluded.password_hash,
+           password_changed_at = excluded.password_changed_at`,
+        desired, passwordHash, now, id, attempt,
+      ]],
+    );
+    if (!result) {
+      const user = await this.query([
+        `SELECT u.role, u.is_service_account AS isService, c.username AS username
+         FROM users u LEFT JOIN admin_credentials c ON c.user_id = u.id WHERE u.id = ?`,
+        id,
+      ]).first<{ role: User['role']; isService: number; username: string | null }>();
+      if (!user) missing();
+      if (user.role !== 'staff' || user.isService === 1) {
+        throw new ApiProblem(422, 'VALIDATION', 'Chỉ đặt lại mật khẩu cho tài khoản nhân viên.');
+      }
+      if (!user.username && !desired) {
+        throw new ApiProblem(422, 'VALIDATION', 'Nhập tên đăng nhập cho nhân viên chưa có tài khoản đăng nhập.', {
+          fields: { username: 'Nhập tên đăng nhập cho nhân viên chưa có tài khoản đăng nhập.' },
+        });
+      }
+      if (!user.username && desired && await this.query([
+        'SELECT user_id FROM admin_credentials WHERE username = ? AND user_id <> ?',
+        desired, id,
+      ]).first()) {
+        throw new ApiProblem(409, 'USERNAME_EXISTS', 'Tên đăng nhập đã được dùng cho tài khoản khác.', {
+          fields: { username: 'Tên đăng nhập đã được dùng cho tài khoản khác.' },
+        });
+      }
+      changed();
+    }
+    return Response.json({ data: await this.repository.getUser(result.id, day) });
   }
 
   async changeUser(id: string, input: Partial<Pick<User, 'role' | 'isActive'>>, day: string) {
