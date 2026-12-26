@@ -204,3 +204,20 @@ test('cancelBill sends optional reason with Idempotency-Key and getBills/getCust
   assert.equal(params.get('q'), 'linh');
   assert.equal(params.get('cursor'), 'prev-cursor');
 });
+
+test('resetStaffPassword sends POST with Idempotency-Key and optional username', async (t) => {
+  const { resetStaffPassword } = await import('./adminApi.ts');
+  const signal = new AbortController().signal;
+  const calls = t.mock.method(globalThis, 'fetch', async () =>
+    json({ id: 'u1', role: 'staff', username: 'linh.nail', hasLogin: true }),
+  );
+  const result = await resetStaffPassword('u1', 'reset-key-1', signal, 'linh.nail');
+  await resetStaffPassword('u1', 'reset-key-2', signal);
+  assert.equal(result.hasLogin, true);
+  const [[path, init], [, secondInit]] = calls.mock.calls.map(({ arguments: args }) => args);
+  assert.equal(path, '/api/users/u1/reset-password');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers['Idempotency-Key'], 'reset-key-1');
+  assert.deepEqual(JSON.parse(init.body), { username: 'linh.nail' });
+  assert.deepEqual(JSON.parse(secondInit.body), {});
+});

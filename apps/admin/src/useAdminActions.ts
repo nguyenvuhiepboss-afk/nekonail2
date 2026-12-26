@@ -6,6 +6,7 @@ import {
   cancelBill,
   getBill,
   normalizeAccountDraft,
+  resetStaffPassword,
   saveAppointment,
   saveAccount,
   saveBill,
@@ -85,6 +86,11 @@ export function useAdminActions({
     },
     changeCommission(id: string, body: CommissionDraft) {
       return write(`set-commission:${id}`, body, (key) => saveCommission(id, body, key, signal));
+    },
+    resetStaffPassword(id: string, username?: string) {
+      const normalized = username?.trim().toLowerCase() || undefined;
+      const body = normalized ? { username: normalized } : {};
+      return write(`reset-password:${id}`, body, (key) => resetStaffPassword(id, key, signal, normalized));
     },
     addAppointment(draft: AppointmentDraft & { customerId?: string }) {
       return write(

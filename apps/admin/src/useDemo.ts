@@ -226,16 +226,20 @@ export function useDemo() {
 
   function addUser(draft: AccountDraft): string | undefined {
     const email = draft.email?.trim().toLowerCase() || null;
+    const username = draft.username?.trim().toLowerCase() || null;
     const phoneRaw = draft.phoneRaw?.trim() || undefined;
     const phone = phoneRaw ? normalizePhone(phoneRaw) : '';
     if (email && data.users.some((user) => user.email === email))
       return 'Email này đã có tài khoản mẫu.';
+    if (username && data.users.some((user) => user.username === username))
+      return 'Tên đăng nhập này đã có tài khoản mẫu.';
     if (phone && data.users.some((user) => user.phoneRaw && normalizePhone(user.phoneRaw) === phone))
       return 'Số điện thoại này đã có tài khoản mẫu.';
     const user: User = {
       id: crypto.randomUUID(),
       fullName: draft.fullName.trim(),
       email,
+      ...(username && { username, hasLogin: true }),
       ...(phoneRaw && { phoneRaw }),
       role: draft.role,
       isActive: true,
