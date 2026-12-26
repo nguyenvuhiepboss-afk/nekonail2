@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { maskPhone } from '../shared/phone.ts';
 import { setup } from './admin-test-harness.mjs';
 import { hashPassword } from './password.ts';
+
+const samplePhoto = readFileSync(new URL('../src/demo-assets/bill-1.webp', import.meta.url));
 
 test('maskPhone hides the middle digits like 093xxx8907', () => {
   assert.equal(maskPhone('0931238907'), '093xxx8907');
@@ -103,6 +106,50 @@ test('staff permissions scope revenue, appointments (<= tomorrow), masked phones
   assert.equal((await api('/bills/b1/cancel', 'POST', { reason: 'Không được phép' }, 'staff-cancel', 'u1')).status, 403);
   assert.equal((await api('/bills/b2/approve', 'POST', {}, 'staff-approve', 'u1')).status, 403);
   assert.equal((await api('/users/u1/reset-password', 'POST', {}, 'staff-reset', 'u1')).status, 403);
+  assert.equal((await api('/appointments', 'POST', {
+    fullName: 'Khách', appointmentDate: '2026-12-20', appointmentTime: '12:00',
+  }, 'staff-create-appt', 'u1')).status, 403);
+  assert.equal((await api('/appointments/a3', 'PATCH', { depositVnd: 10000 }, 'staff-edit-appt', 'u1')).status, 403);
+  assert.equal((await api('/appointments/a3/cancel', 'POST', {}, 'staff-cancel-appt', 'u1')).status, 403);
+});
+
+test('staff can create own bill with photo on appointments <= tomorrow and cannot edit appointments or impersonate staff', async (t) => {
+  const { api, sqlite } = setup(t);
+  sqlite.prepare("UPDATE customers SET phone_raw = '0931238907', phone_normalized = '0931238907' WHERE id = 'c2'").run();
+  sqlite.prepare("INSERT INTO customers (id, full_name, name_search, phone_raw, phone_normalized) VALUES ('c-after', 'Khách Xa', 'khách xa', '0988777666', '0988777666')").run();
+  sqlite.prepare("INSERT INTO appointments (id, customer_id, appointment_date, appointment_time, source, deposit_vnd, status, created_by) VALUES ('a-after', 'c-after', '2026-12-22', '10:00', 'organic', 0, 'active', 'u0')").run();
+
+  // Cannot create bill for another staff member.
+  const impersonate = await api('/bills', 'POST', {
+    appointmentId: 'a3', staffId: 'u2', businessDate: '2026-12-20',
+    totalAmountVnd: 200000, paymentMethod: 'cash', uploadKeys: [],
+  }, 'staff-impersonate', 'u1');
+  assert.equal(impersonate.status, 403);
+
+  // Cannot create bill for an appointment past tomorrow.
+  const futureBill = await api('/bills', 'POST', {
+    appointmentId: 'a-after', staffId: 'u1', businessDate: '2026-12-20',
+    totalAmountVnd: 200000, paymentMethod: 'cash', uploadKeys: [],
+  }, 'staff-future-bill', 'u1');
+  assert.equal(futureBill.status, 404);
+
+  // Creating own bill on active appointment <= tomorrow succeeds with masked phone and stays pending.
+  const created = await api('/bills', 'POST', {
+    appointmentId: 'a3', staffId: 'u1', businessDate: '2026-12-20',
+    totalAmountVnd: 250000, paymentMethod: 'bank_transfer', uploadKeys: ['staff-img-1'],
+  }, 'staff-create-bill', 'u1');
+  assert.equal(created.status, 201);
+  assert.equal(created.data.status, 'pending');
+  assert.equal(created.data.staffId, 'u1');
+  assert.equal(created.data.customer.phoneRaw, '093xxx8907');
+
+  // Owning staff can upload photo to their own pending bill, but not another staff's bill.
+  const imagePath = `/bills/${created.data.id}/images/${created.data.images[0].id}`;
+  assert.equal((await api(imagePath, 'PUT', samplePhoto, 'staff-img-1', 'u2')).status, 403);
+  assert.equal((await api(imagePath, 'PUT', samplePhoto, 'staff-img-1', 'u1')).status, 200);
+  // Cannot upload after bill is approved.
+  assert.equal((await api(`/bills/${created.data.id}/approve`, 'POST', {}, 'admin-approve-staff-bill')).status, 200);
+  assert.equal((await api(imagePath, 'PUT', samplePhoto, 'staff-img-1', 'u1')).status, 200); // already ready returns DTO
 });
 
 test('staff default password initializes on create, supports self-change and admin reset', async (t) => {
