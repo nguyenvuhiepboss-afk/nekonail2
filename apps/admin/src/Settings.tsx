@@ -418,14 +418,20 @@ function CommissionForm({
   demo: boolean;
   save: (rate: number, day: string) => Promise<void>;
 }) {
-  const action = useFormAction();
+  const action = useFormAction(['rate', 'effectiveFrom'], {
+    apiFields: { rateBp: 'rate' },
+  });
   return (
     <form
       className="card pad"
-      onChange={() => action.setError('')}
+      noValidate
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
-        const fields = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const fields = new FormData(form);
         void action.run(() => save(
           Math.round(Number(fields.get('rate')) * 100),
           String(fields.get('effectiveFrom')),
@@ -439,7 +445,7 @@ function CommissionForm({
         </div>
         <strong>{rateBp / 100}%</strong>
       </div>
-      <Field label={`Điều chỉnh hoa hồng (%) · ${user.fullName}`}>
+      <Field label={`Điều chỉnh hoa hồng (%) · ${user.fullName}`} error={action.fieldErrors.rate}>
         <input
           name="rate"
           type="number"
@@ -452,7 +458,7 @@ function CommissionForm({
           required
         />
       </Field>
-      <Field label="Áp dụng từ ngày">
+      <Field label="Áp dụng từ ngày" error={action.fieldErrors.effectiveFrom}>
         <input
           name="effectiveFrom"
           type="date"
@@ -477,26 +483,33 @@ export function CreateAccount({
   save: (body: AccountDraft) => Promise<string | undefined>;
 }) {
   const [role, setRole] = useState<Role>('staff');
-  const action = useFormAction();
+  const action = useFormAction(['name', 'phone', 'email'], {
+    apiFields: { fullName: 'name', phoneRaw: 'phone' },
+    errorCodes: { DUPLICATE_PHONE: 'phone', DUPLICATE_EMAIL: 'email' },
+  });
   const isAdmin = role === 'admin';
   return (
     <form
+      noValidate
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
-        const fields = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        const fields = new FormData(form);
         const name = String(fields.get('name') ?? '').trim();
         const phoneRaw = isAdmin ? '' : String(fields.get('phone') ?? '').trim();
         const email = isAdmin ? String(fields.get('email') ?? '').trim() : '';
         if (!name) {
-          action.setError('Nhập tên người dùng.');
+          action.rejectField(form, 'name', 'Nhập tên người dùng.');
           return;
         }
         if (isAdmin && !email) {
-          action.setError('Cần email hợp lệ cho tài khoản quản trị.');
+          action.rejectField(form, 'email', 'Cần email hợp lệ cho tài khoản quản trị.');
           return;
         }
         if (!isAdmin && !phoneRaw) {
-          action.setError('Nhập số điện thoại nhân viên.');
+          action.rejectField(form, 'phone', 'Nhập số điện thoại nhân viên.');
           return;
         }
         const draft = normalizeAccountDraft({ fullName: name, role, phoneRaw, email });
@@ -505,9 +518,8 @@ export function CreateAccount({
           if (failure) action.setError(failure);
         });
       }}
-      onChange={() => action.setError('')}
     >
-      <Field label="Tên người dùng">
+      <Field label="Tên người dùng" error={action.fieldErrors.name}>
         <input
           name="name"
           placeholder="Nhập tên nhân viên"
@@ -517,7 +529,7 @@ export function CreateAccount({
         />
       </Field>
       {!isAdmin && (
-        <Field label="Số điện thoại">
+        <Field label="Số điện thoại" error={action.fieldErrors.phone}>
           <input
             name="phone"
             type="tel"
@@ -531,7 +543,7 @@ export function CreateAccount({
         </Field>
       )}
       {isAdmin && (
-        <Field label="Email đăng nhập">
+        <Field label="Email đăng nhập" error={action.fieldErrors.email}>
           <input
             name="email"
             type="email"
