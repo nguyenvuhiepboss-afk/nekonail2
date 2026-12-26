@@ -31,6 +31,7 @@ interface CalendarProps {
   jump: { day: string; focus: boolean; key: number };
   choosingBill: boolean;
   demo: boolean;
+  canCreateBill?: boolean;
   editing?: {
     addDay: (day: string) => void;
     save: (draft: AppointmentDraft) => Promise<void> | void;
@@ -48,9 +49,11 @@ export default function Calendar({
   jump,
   choosingBill,
   demo,
+  canCreateBill,
   editing,
   bill,
 }: CalendarProps) {
+  const allowBill = canCreateBill ?? Boolean(editing);
   const [query, setQuery] = useState('');
   const [activeDay, setActiveDay] = useState(jump.day);
   const [journey, setJourney] = useState(0);
@@ -145,7 +148,9 @@ export default function Calendar({
         subtitle={
           editing
             ? 'Ghi lịch và chọn khách để lập bill'
-            : 'Lịch đang giữ và bill liên quan'
+            : allowBill
+              ? 'Xem lịch và chọn khách để ghi bill'
+              : 'Lịch đang giữ và bill liên quan'
         }
         demo={demo}
         id="title-calendar"
@@ -264,7 +269,7 @@ export default function Calendar({
                             </button>
                           </div>
                         )}
-                        {(editing || row.billId) && (
+                        {(allowBill || row.billId) && (
                           <button
                             className="select-customer"
                             type="button"
