@@ -120,10 +120,7 @@ export async function handlePhase2(
   if (image) {
     allow(method, 'GET', 'PUT');
     if (!idPattern.test(image[1]) || !idPattern.test(image[2])) missing();
-    if (method === 'PUT') {
-      if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
-      await rateLimitWrite(db, actor, now);
-    }
+    if (method === 'PUT') await rateLimitWrite(db, actor, now);
     return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now, actorRole);
   }
   if (appointment) {
@@ -144,7 +141,7 @@ export async function handlePhase2(
     allow(method, 'POST');
     if (!idPattern.test(billState[1])) missing();
   }
-  if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  if (isStaff && !newBill) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
 
   await rateLimitWrite(db, actor, now);
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
@@ -161,13 +158,25 @@ export async function handlePhase2(
   }
   if (newBill) {
     const body = await jsonBody(request, ['appointmentId', 'staffId', 'businessDate', 'totalAmountVnd', 'paymentMethod', 'uploadKeys']);
+    const appointmentId = id(body.appointmentId, 'appointmentId');
+    let staffId: string;
+    if (isStaff) {
+      if (body.staffId !== undefined && body.staffId !== actor) {
+        throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+      }
+      staffId = actor;
+      const target = await repository.getAppointment(appointmentId);
+      if (!target || target.appointmentDate > addDays(businessClock(now).day, 1)) missing();
+    } else {
+      staffId = id(body.staffId, 'staffId');
+    }
     const keys = uploadKeys(body.uploadKeys);
     if (keys.length && !options.images) throw new ApiProblem(503, 'UNAVAILABLE', 'Chưa cấu hình kho ảnh.');
     return mutations.createBill({
-      appointmentId: id(body.appointmentId, 'appointmentId'), staffId: id(body.staffId, 'staffId'),
+      appointmentId, staffId,
       businessDate: date(body.businessDate, 'businessDate'), totalAmountVnd: integer(body.totalAmountVnd, 'totalAmountVnd', 1),
       paymentMethod: oneOf(body.paymentMethod, 'paymentMethod', paymentMethods), uploadKeys: keys,
-    });
+    }, actorRole);
   }
   if (appointment) {
     const cancelling = Boolean(appointment[2]);
