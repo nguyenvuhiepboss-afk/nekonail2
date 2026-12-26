@@ -107,6 +107,7 @@ small {
 }
 .topline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -2121,13 +2122,15 @@ dialog.modal:not([open]) {
 }
 .topline-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .topline-logout {
   min-height: 38px;
-  padding: 6px 12px;
-  font-size: 13px;
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .sidebar-logout {
   margin-top: 10px;
