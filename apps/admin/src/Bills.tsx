@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { getBills, type StaffMember } from './adminApi';
 import { preparePhoto, validatePhoto } from './billPhoto';
-import type { StaffMember } from './adminApi';
 import { Icon } from './Icons';
+import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import {
   billDate,
   billStatuses,
   dateRange,
   displayDate,
   inRange,
+  localTime,
   money,
   payments,
   type AppointmentRow,
@@ -33,7 +35,7 @@ export type BillFilters = {
   day: string;
   week: string;
   month: string;
-  status: 'all' | 'pending' | 'approved';
+  status: 'all' | 'pending' | 'approved' | 'cancelled';
   staffId: string;
 };
 const periods: Record<Period, string> = {
@@ -46,6 +48,7 @@ const statuses = {
   all: 'Tất cả',
   pending: billStatuses.pending,
   approved: billStatuses.approved,
+  cancelled: billStatuses.cancelled,
 } as const;
 export const filterRange = (filters: BillFilters) =>
   dateRange(
@@ -54,12 +57,87 @@ export const filterRange = (filters: BillFilters) =>
   );
 export function filterBills(rows: BillRow[], filters: BillFilters) {
   const range = filterRange(filters);
-  return rows.filter(
-    (bill) =>
-      bill.status !== 'cancelled' &&
-      (filters.status === 'all' || filters.status === bill.status) &&
+  return rows.filter((bill) => {
+    const statusMatch =
+      filters.status === 'all'
+        ? bill.status !== 'cancelled'
+        : filters.status === bill.status;
+    return (
+      statusMatch &&
       (!filters.staffId || filters.staffId === bill.staffId) &&
-      inRange(bill.businessDate, range),
+      inRange(bill.businessDate, range)
+    );
+  });
+}
+
+function formatCancelledAt(timestamp: string) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return '';
+  const day = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+  return `${day}, ${localTime(date)}`;
+}
+
+function BillList({
+  rows,
+  cancelledView,
+  open,
+}: {
+  rows: BillRow[];
+  cancelledView: boolean;
+  open: (id: string, billCode?: string) => void;
+}) {
+  return (
+    <>
+      <div className="card pad bill-summary">
+        <small>{cancelledView ? 'Tổng bill đã hủy đang xem' : 'Tổng bill đang xem'}</small>
+        <div className="row" aria-live="polite">
+          <strong>
+            {money(rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0))}
+          </strong>
+          <span className="pill">{rows.length} bill</span>
+        </div>
+      </div>
+      <div className="list">
+        {rows.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            className="card bill-card"
+            onClick={() => open(row.id, row.billCode)}
+          >
+            <span className="bill-top">
+              <span className="row-label">
+                <strong>
+                  {row.billCode} · {row.customer.fullName}
+                </strong>
+                <small>{billDate(row)}</small>
+                <small className="bill-staff-name">
+                  Nhân viên: {row.staffName}
+                </small>
+                {row.status === 'cancelled' && (
+                  <small className="bill-cancel-reason">
+                    Lý do hủy: {row.cancelReason || 'Không ghi lý do'}
+                  </small>
+                )}
+              </span>
+              <strong className="amount">{money(row.totalAmountVnd)}</strong>
+            </span>
+            <span className="bill-foot">
+              <span>
+                {payments[row.paymentMethod]} · {row.images.length} ảnh
+              </span>
+              <Status status={row.status} />
+            </span>
+          </button>
+        ))}
+        {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
+      </div>
+    </>
   );
 }
 
@@ -69,6 +147,8 @@ export default function Bills({
   rows,
   users,
   demo,
+  isStaff = false,
+  session,
   onCreate,
   open,
 }: {
@@ -77,11 +157,22 @@ export default function Bills({
   rows: BillRow[];
   users: ReadonlyMap<string, string>;
   demo: boolean;
+  isStaff?: boolean;
+  session?: AdminReadSession;
   onCreate?: () => void;
-  open: (id: string) => void;
+  open: (id: string, billCode?: string) => void;
 }) {
   const range = filterRange(filters);
   const { period, status, staffId } = filters;
+  const from = range?.[0];
+  const to = range?.[1];
+  const scopedStaffId = !isStaff && staffId ? staffId : undefined;
+  const cancelledView = status === 'cancelled';
+  const loadCancelled = useCallback(
+    (signal: AbortSignal) =>
+      getBills({ status: 'cancelled', from, to, staffId: scopedStaffId }, signal),
+    [from, to, scopedStaffId],
+  );
   return (
     <section
       className="page active"
@@ -90,8 +181,12 @@ export default function Bills({
     >
       <Heading
         kicker="Giao dịch"
-        title="Bill khách hàng"
-        subtitle="Số tiền và trạng thái duyệt"
+        title={isStaff ? 'Bill của tôi' : 'Bill khách hàng'}
+        subtitle={
+          isStaff
+            ? 'Bill đã duyệt, chờ duyệt và đã hủy của bạn'
+            : 'Số tiền, trạng thái duyệt và bill đã hủy'
+        }
         id="title-bills"
         demo={demo}
       />
@@ -101,15 +196,6 @@ export default function Bills({
           Ghi bill mới
         </button>
       )}
-      <div className="card pad bill-summary">
-        <small>Tổng bill đang xem</small>
-        <div className="row" aria-live="polite">
-          <strong>
-            {money(rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0))}
-          </strong>
-          <span className="pill">{rows.length} bill</span>
-        </div>
-      </div>
       <div className="card pad bill-filter-card">
         <div className="bill-period-card">
           <div
@@ -175,54 +261,35 @@ export default function Bills({
             </button>
           ))}
         </div>
-        <div className="bill-staff-filter">
-          <Field label="Nhân viên làm">
-            <select
-              value={staffId}
-              onChange={(event) =>
-                setFilters({ ...filters, staffId: event.target.value })
-              }
-            >
-              <option value="">Tất cả nhân viên</option>
-              {[...users].map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
+        {!isStaff && (
+          <div className="bill-staff-filter">
+            <Field label="Nhân viên làm">
+              <select
+                value={staffId}
+                onChange={(event) =>
+                  setFilters({ ...filters, staffId: event.target.value })
+                }
+              >
+                <option value="">Tất cả nhân viên</option>
+                {[...users].map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
       </div>
-      <div className="list">
-        {rows.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            className="card bill-card"
-            onClick={() => open(row.id)}
-          >
-            <span className="bill-top">
-              <span className="row-label">
-                <strong>
-                  {row.billCode} · {row.customer.fullName}
-                </strong>
-                <small>{billDate(row)}</small>
-                <small className="bill-staff-name">
-                  Nhân viên: {row.staffName}
-                </small>
-              </span>
-              <strong className="amount">{money(row.totalAmountVnd)}</strong>
-            </span>
-            <span className="bill-foot">
-              <span>
-                {payments[row.paymentMethod]} · {row.images.length} ảnh
-              </span>
-              <Status status={row.status} />
-            </span>
-          </button>
-        ))}
-        {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
-      </div>
+      {cancelledView && session ? (
+        <Phase3Query load={loadCancelled} session={session}>
+          {(cancelledRows) => (
+            <BillList rows={cancelledRows} cancelledView open={open} />
+          )}
+        </Phase3Query>
+      ) : (
+        <BillList rows={rows} cancelledView={cancelledView} open={open} />
+      )}
     </section>
   );
 }
@@ -458,6 +525,7 @@ export function BillDetail({
   queue,
   onMove,
   onApprove,
+  onCancel,
   uploadPhoto,
   retryPhotos,
   demo = false,
@@ -467,6 +535,7 @@ export function BillDetail({
   queue: string[];
   onMove: (id: string) => void;
   onApprove?: () => Promise<void> | void;
+  onCancel?: (reason: string) => Promise<void> | void;
   uploadPhoto?: (
     image: BillImage,
     blob: Blob,
@@ -480,6 +549,7 @@ export function BillDetail({
   const position = queue.indexOf(bill.id);
   const pending = bill.status === 'pending';
   const approval = useFormAction();
+  const [cancelling, setCancelling] = useState(false);
   const [uploaded, setUploaded] = useState<Record<string, BillImage>>({});
   const images = bill.images.map((image) => uploaded[image.id] ?? image);
 
@@ -503,6 +573,15 @@ export function BillDetail({
         <strong>{money(bill.totalAmountVnd)}</strong>
       </div>
       <p className="note">Thanh toán: {payments[bill.paymentMethod]}</p>
+      {bill.status === 'cancelled' && (
+        <div className="card pad cancel-bill-info">
+          <strong>Lý do hủy bill</strong>
+          <p>{bill.cancelReason || 'Không ghi lý do'}</p>
+          {bill.cancelledAt && (
+            <small>Đã hủy lúc {formatCancelledAt(bill.cancelledAt)}</small>
+          )}
+        </div>
+      )}
       <h3>Ảnh trong bill</h3>
       {bill.images.length ? (
         demoPhoto ? (
@@ -617,7 +696,89 @@ export function BillDetail({
           )}
         </div>
       )}
+      {bill.status !== 'cancelled' && onCancel && (
+        cancelling ? (
+          <CancelBillForm
+            approved={bill.status === 'approved'}
+            demo={demo}
+            onBack={() => setCancelling(false)}
+            onConfirm={onCancel}
+          />
+        ) : (
+          <button
+            className="secondary full cancel-bill-button"
+            type="button"
+            disabled={approval.busy}
+            onClick={() => setCancelling(true)}
+          >
+            {bill.status === 'approved' ? 'Hủy bill đã duyệt' : 'Hủy bill'}
+          </button>
+        )
+      )}
     </>
+  );
+}
+
+function CancelBillForm({
+  approved,
+  demo,
+  onBack,
+  onConfirm,
+}: {
+  approved: boolean;
+  demo: boolean;
+  onBack: () => void;
+  onConfirm: (reason: string) => Promise<void> | void;
+}) {
+  const action = useFormAction(['reason'], {
+    apiFields: { reason: 'reason' },
+  });
+  return (
+    <form
+      className="card pad cancel-bill-form"
+      noValidate
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const reason = String(new FormData(form).get('reason') ?? '').trim();
+        void action.run(() => onConfirm(reason));
+      }}
+    >
+      <fieldset className="form-fields" disabled={action.busy} aria-busy={action.busy}>
+        <p className="note">
+          {approved
+            ? 'Bill đã duyệt sau khi hủy sẽ không còn tính vào doanh thu và lương nhân viên.'
+            : 'Bill đã hủy sẽ chuyển sang mục Bill đã hủy.'}
+        </p>
+        <Field label="Lý do hủy bill (không bắt buộc)" error={action.fieldErrors.reason}>
+          <textarea
+            name="reason"
+            rows={2}
+            maxLength={500}
+            placeholder="Ví dụ: nhập sai số tiền hoặc lập nhầm lịch"
+          />
+        </Field>
+        {action.error && (
+          <p className="form-error" role="alert">
+            {action.error}
+          </p>
+        )}
+        <div className="appointment-actions">
+          <button className="secondary" type="button" onClick={onBack}>
+            Quay lại
+          </button>
+          <button className="primary" type="submit">
+            {action.busy
+              ? 'Đang hủy bill…'
+              : demo
+                ? 'Xác nhận hủy mẫu'
+                : 'Xác nhận hủy bill'}
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }
 
