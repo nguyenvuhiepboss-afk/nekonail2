@@ -3,7 +3,9 @@ name: Deploy Neko Nail Admin Preview
 on:
   push:
     branches: [main]
-    paths: ['apps/admin/**']
+    paths:
+      - 'apps/admin/**'
+      - '.github/workflows/admin-preview-deploy.yml'
   workflow_dispatch:
 
 permissions:
@@ -80,5 +82,15 @@ jobs:
             --branch=preview \
             --commit-hash="$GITHUB_SHA" \
             --commit-message="Deploy Admin Preview" | tee deploy.log
-          echo "Preview branch URL: https://preview.nekonail-admin.pages.dev" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Admin Preview Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Preview URL: https://preview.nekonail-admin.pages.dev" >> "$GITHUB_STEP_SUMMARY"
           grep -Eo 'https://[a-z0-9-]+\.nekonail-admin\.pages\.dev' deploy.log | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Smoke check Preview
+        run: |
+          ROOT_CODE=$(curl -sS -o /dev/null -w '%{http_code}' https://preview.nekonail-admin.pages.dev/)
+          LOGIN_CODE=$(curl -sS -o /dev/null -w '%{http_code}' https://preview.nekonail-admin.pages.dev/login)
+          echo "Preview / -> $ROOT_CODE, /login -> $LOGIN_CODE"
+          test "$ROOT_CODE" = "303"
+          test "$LOGIN_CODE" = "200"

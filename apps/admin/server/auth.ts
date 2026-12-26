@@ -14,63 +14,39 @@ const attemptWindow = 15 * 60;
 const tokenPattern = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
 
-type SessionUser = Omit<User, 'isActive'> & { isActive: number; expiresAt: number };
-export interface ActiveSession {
-  user: User;
-  expiresAt: number;
-  refreshCookie: string | null;
-}
+type SessionUser = Omit<User, 'isActive'> & { isActive: number };
 interface Credential {
   userId: string;
   passwordHash: string;
 }
 
 function header(token: string, maxAge: number) {
-  return `${sessionCookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+  return `${sessionCookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
 }
 
 export function sessionCleared() {
   return header('', 0);
 }
 
-function sessionToken(request: Request) {
+async function sessionDigest(request: Request) {
   const matches = (request.headers.get('Cookie') ?? '').split(';')
     .map((cookie) => cookie.trim())
     .filter((cookie) => cookie.startsWith(sessionCookie + '='));
   if (matches.length !== 1) return null;
   const value = matches[0].slice(sessionCookie.length + 1);
-  return tokenPattern.test(value) ? value : null;
+  return tokenPattern.test(value) ? digest(encoder.encode(value)) : null;
 }
 
-async function sessionDigest(request: Request) {
-  const token = sessionToken(request);
-  return token ? digest(encoder.encode(token)) : null;
-}
-
-export async function readSession(request: Request, db: AdminDatabase, now: number): Promise<ActiveSession | null> {
-  const tokenValue = sessionToken(request);
-  if (!tokenValue) return null;
-  const token = await digest(encoder.encode(tokenValue));
+export async function readSession(request: Request, db: AdminDatabase, now: number): Promise<User | null> {
+  const token = await sessionDigest(request);
+  if (!token) return null;
   const row = await db.prepare(`
-    SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.role, u.is_active AS isActive,
-      s.expires_at AS expiresAt
+    SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.role, u.is_active AS isActive
     FROM admin_sessions s JOIN admin_credentials c ON c.user_id = s.user_id
     JOIN users u ON u.id = c.user_id
-    WHERE s.token_digest = ? AND s.expires_at > ? AND u.is_service_account = 0
+    WHERE s.token_digest = ? AND s.expires_at > ?
   `).bind(token, now).first<SessionUser>();
-  if (!row) return null;
-  const user: User = {
-    id: row.id,
-    fullName: row.fullName,
-    email: row.email,
-    role: row.role,
-    isActive: row.isActive === 1,
-  };
-  const remaining = Math.min(lifetime, Math.floor(row.expiresAt - now));
-  const refreshCookie = user.role === 'admin' && user.isActive && remaining > 0
-    ? header(tokenValue, remaining)
-    : null;
-  return { user, expiresAt: row.expiresAt, refreshCookie };
+  return row && { ...row, isActive: row.isActive === 1 };
 }
 
 export async function revokeSession(request: Request, db: AdminDatabase) {
@@ -93,18 +69,8 @@ async function credentials(request: Request, form: boolean, minPasswordLength = 
     body = await jsonBody(request, fields);
   }
   const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
-  const validUsername = usernamePattern.test(username);
-  const password = body.password;
-  const passwordIsValid = validPassword(password, minPasswordLength);
-  if (!validUsername || !passwordIsValid) {
-    if (!form) invalid('credentials');
-    const message = 'Dữ liệu không hợp lệ.';
-    const invalidFields: Record<string, string> = {};
-    if (!validUsername) invalidFields.username = message;
-    if (!passwordIsValid) invalidFields.password = message;
-    throw new ApiProblem(422, 'VALIDATION', message, { fields: invalidFields });
-  }
-  return { username, password };
+  if (!usernamePattern.test(username) || !validPassword(body.password, minPasswordLength)) invalid('credentials');
+  return { username, password: body.password };
 }
 
 // Check and consume both budgets in one D1 write. Concurrent requests cannot
@@ -144,7 +110,7 @@ export async function login(
   const current = await db.prepare(`
     SELECT c.user_id AS userId, c.password_hash AS passwordHash
     FROM admin_credentials c JOIN users u ON u.id = c.user_id
-    WHERE c.username = ? AND u.role = 'admin' AND u.is_active = 1 AND u.is_service_account = 0
+    WHERE c.username = ? AND u.role = 'admin' AND u.is_active = 1
   `).bind(username).first<Credential>();
   const denied = () => new ApiProblem(401, 'INVALID_CREDENTIALS', 'Tên đăng nhập hoặc mật khẩu không đúng.');
   await db.prepare(`
@@ -161,8 +127,7 @@ export async function login(
     db.prepare(`
       INSERT INTO admin_sessions (token_digest, user_id, expires_at)
       SELECT ?, c.user_id, ? FROM admin_credentials c JOIN users u ON u.id = c.user_id
-      WHERE c.user_id = ? AND c.username = ? AND c.password_hash = ?
-        AND u.role = 'admin' AND u.is_active = 1 AND u.is_service_account = 0
+      WHERE c.user_id = ? AND c.username = ? AND c.password_hash = ? AND u.role = 'admin' AND u.is_active = 1
       RETURNING user_id
     `).bind(tokenHash, now + lifetime, current.userId, username, current.passwordHash),
     db.prepare(`
@@ -195,9 +160,7 @@ export async function changePassword(
   const credential = await db.prepare(`
     SELECT c.password_hash AS passwordHash FROM admin_credentials c
     JOIN admin_sessions s ON s.user_id = c.user_id
-    JOIN users u ON u.id = c.user_id
     WHERE c.user_id = ? AND s.token_digest = ? AND s.expires_at > ?
-      AND u.role IN ('admin', 'staff') AND u.is_active = 1 AND u.is_service_account = 0
   `).bind(userId, token, now).first<{ passwordHash: string }>();
   if (!credential) throw expired();
 
@@ -213,7 +176,7 @@ export async function changePassword(
     WHERE user_id = ? AND password_hash = ? AND EXISTS (
       SELECT 1 FROM admin_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.user_id = admin_credentials.user_id AND s.token_digest = ? AND s.expires_at > ?
-        AND u.role IN ('admin', 'staff') AND u.is_active = 1 AND u.is_service_account = 0
+        AND u.role = 'admin' AND u.is_active = 1
     )
     RETURNING user_id
   `).bind(newHash, userId, credential.passwordHash, token, now).first();

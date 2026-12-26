@@ -9,9 +9,9 @@ React → /api cùng nguồn → kiểm tra phiên và quyền → D1. Ảnh đi
 JSON camelCase. Id là chuỗi bất biến, date là YYYY-MM-DD tại Asia/Ho_Chi_Minh, time là HH:mm, At là ISO UTC do máy chủ cấp. Vnd là số nguyên đồng, không gửi chuỗi đã định dạng. Bp là số nguyên 0-10000 bước 50. Dấu ? chỉ trường có thể bỏ khi gửi. Mọi bản ghi có id.
 
 - User gồm fullName, email (chuỗi), role (admin|staff), isActive (boolean).
-- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0, bỏ khoảng trắng, duy nhất theo số. Tạo lịch cùng số lưu tên đã nhập trên từng lịch và giữ tên hồ sơ đã có. `customerId` trong yêu cầu là trường tương thích dành cho ứng dụng cũ, phải khớp số điện thoại nếu được gửi.
-- Appointment gồm customerId, appointmentDate, appointmentTime, source (ads|organic|walk_in tương ứng Quảng cáo|Tự nhiên|Vãng lai), depositVnd (>=0), status (active|cancelled), billId và staffId (đều null nếu chưa có bill hiệu lực). Hai ID cuối suy từ bill. Khi tên trên lịch khác tên chuẩn hóa của hồ sơ cùng số, `customerId` và `customer.id` của lịch trả `null`. Lịch cũ lấy tên từ hồ sơ.
-- Bill gồm billCode (chuỗi do DB cấp), appointmentId, staffId (User.id), businessDate, totalAmountVnd (>0), paymentMethod (bank_transfer|cash), status (pending|approved|cancelled), createdAt, approvedAt và approvedBy (null trước duyệt), images (Image[]). Bill gắn bằng `appointmentId` và hiển thị tên trên lịch. Danh sách lịch và bill kèm customer {id,fullName,phoneRaw} và staffName (chuỗi hoặc null). Lịch và bill không có mã hồ sơ được loại khỏi lịch sử, số lần làm và tổng chi tiêu của hồ sơ khách.
+- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0 và bỏ khoảng trắng để dùng chung một hồ sơ theo số. Tên hồ sơ lấy từ lượt ghi lịch thành công gần nhất. Nếu gửi customerId thì ID đó phải khớp với số điện thoại.
+- Appointment gồm customerId, appointmentDate, appointmentTime, source (ads|organic|walk_in tương ứng Quảng cáo|Tự nhiên|Vãng lai), depositVnd (>=0), status (active|cancelled), billId và staffId (đều null nếu chưa có bill hiệu lực). Hai ID cuối suy từ bill, không ghi vào lịch.
+- Bill gồm billCode (chuỗi do DB cấp), appointmentId, staffId (User.id), businessDate, totalAmountVnd (>0), paymentMethod (bank_transfer|cash), status (pending|approved|cancelled), createdAt, approvedAt và approvedBy (null trước duyệt), images (Image[]). Danh sách lịch và bill kèm customer {id,fullName,phoneRaw} và staffName (chuỗi hoặc null). customer.fullName là tên đã lưu ở lượt đặt lịch, kể cả sau khi hồ sơ đổi tên.
 - Image gồm billId, uploadKey (chuỗi duy nhất), sortOrder (số nguyên từ 0), state (uploading|ready|failed). Không trả thông tin kho lưu trữ.
 
 ## Đường dẫn sau /api
@@ -41,7 +41,7 @@ Thành công 200, tạo mới 201, bọc trong {data}. Danh sách trả data={it
 | GET hoặc POST /users | POST fullName,email,role | trang User hoặc User |
 | PATCH /users/{id} | role?,isActive? | User |
 | POST /users/{id}/commissions | rateBp,effectiveFrom (date) | {id,staffId,rateBp,effectiveFrom} |
-| GET /audit-history | category? (all,appointment,bill,settings), cursor?, limit? | trang sự kiện {id,action,actorName,createdAt,entityId,entityLabel,changes} |
+| GET /audit-history | category? (all,appointment,bill,settings), cursor?, limit? | trang sự kiện {id,action,actorName,createdAt,entityId,entityLabel,customerPhone,changes} |
 | GET /bills.csv | from,to,status,staffId tùy chọn | CSV UTF-8 có BOM |
 | GET /customers.csv | q tối đa 200 ký tự | CSV UTF-8 có BOM |
 
@@ -49,7 +49,7 @@ Trong báo cáo lương, id và staffId cùng trỏ tới User.id. rateBp là t�
 
 Hai tuyến CSV dành cho Admin hoạt động khi bật phase2. Chỉ nhận các tham số đã liệt kê, mỗi tham số tối đa một lần. Ghi nhật ký trước khi trả tệp. Quá 1.000 dòng dữ liệu trả 422 EXPORT_TOO_LARGE, giao diện yêu cầu thu hẹp bộ lọc. Không trả tệp một phần.
 
-Lịch sử chỉnh sửa dành cho Admin đang hoạt động khi bật phase2. Thay đổi liệt kê theo `{field,before,after}`, mới nhất trước và phân định theo ID khi trùng thời điểm. Bản ghi trước migration `0010_admin_audit_history.sql` giữ thông tin sự kiện gốc. Nếu bản cũ thiếu dữ liệu trước và sau thì `changes` rỗng. Nhật ký ghi theo danh sách trường cho phép và bỏ qua thông tin liên hệ của khách, lý do hủy viết tự do và thông tin kho ảnh.
+Lịch sử chỉnh sửa dành cho Admin đang hoạt động khi bật phase2. Thay đổi liệt kê theo `{field,before,after}`, mới nhất trước và phân định theo ID khi trùng thời điểm. Bản ghi trước migration `0008_admin_audit_history.sql` giữ thông tin sự kiện gốc. Nếu bản cũ thiếu dữ liệu trước và sau thì `changes` rỗng. Với sự kiện lịch hẹn, máy chủ tra tên lưu trên từng lịch và số điện thoại chuẩn hóa của hồ sơ khách lúc đọc, kể cả khi lịch đã hủy. Hai giá trị này lần lượt vào `entityLabel` và `customerPhone`. `customerPhone` là `null` ở các sự kiện khác hoặc khi thiếu hồ sơ liên kết. Nhật ký lưu thay đổi theo danh sách trường cho phép, bỏ qua thông tin liên hệ của khách, lý do hủy viết tự do và thông tin kho ảnh.
 
 Tra kiểu chi tiết theo api-foundation.openapi.yaml (đọc), api-phase2.openapi.yaml (lịch, bill, ảnh, nhân viên, Hôm nay) và api-phase3.openapi.yaml (khách, báo cáo, thiết lập). Hai tuyến CSV được mô tả trong api-phase4.openapi.yaml.
 

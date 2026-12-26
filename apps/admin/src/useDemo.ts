@@ -17,17 +17,15 @@ import {
   type Customer,
   type User,
 } from './model';
-import { ApiError, type AccountDraft } from './adminApi';
+import type { AccountDraft } from './adminApi';
 
 type AppointmentChange = Pick<
   Appointment,
   'appointmentDate' | 'appointmentTime' | 'depositVnd'
->;
+> & { phoneRaw?: string };
 
 const demoImages: Record<string, string> = { i1: imageOne, i2: imageTwo };
 const imageUrl = (id: string): string | undefined => demoImages[id];
-const normalizeName = (name: string) =>
-  name.trim().normalize('NFKC').toLocaleLowerCase('vi');
 
 export function useDemo() {
   const [data, setData] = useState(() => demoData(new Date()));
@@ -45,16 +43,13 @@ export function useDemo() {
   const appointments: AppointmentRow[] = data.appointments
     .map((appointment) => {
       const bill = liveBillByAppointment.get(appointment.id);
-      const { id, fullName, phoneRaw } = customerById.get(
+      const { customerName, ...fields } = appointment;
+      const { id, phoneRaw } = customerById.get(
         appointment.customerId,
       )!;
-      const { bookingName = fullName, ...fields } = appointment;
-      const customerId =
-        normalizeName(bookingName) === normalizeName(fullName) ? id : null;
       return {
         ...fields,
-        customerId,
-        customer: { id: customerId, fullName: bookingName, phoneRaw },
+        customer: { id, fullName: customerName, phoneRaw },
         billId: bill?.id ?? null,
         staffId: bill?.staffId ?? null,
         staffName: bill ? (userById.get(bill.staffId)?.fullName ?? null) : null,
@@ -72,34 +67,36 @@ export function useDemo() {
     }))
     .sort(billOrder);
 
-  function addAppointment({ fullName, phoneRaw, ...fields }: AppointmentDraft) {
-    const phoneNormalized = normalizePhone(phoneRaw);
-    const newCustomer: Customer = {
-      id: crypto.randomUUID(),
-      fullName,
-      phoneRaw,
-      phoneNormalized,
-    };
-    const id = crypto.randomUUID();
+  function addAppointment(draft: AppointmentDraft) {
+    const phoneNormalized = normalizePhone(draft.phoneRaw);
+    const appointmentId = crypto.randomUUID();
+    const newCustomerId = crypto.randomUUID();
     setData((current) => {
-      const existing = current.customers.find(
-        (customer) => customer.phoneNormalized === phoneNormalized,
-      );
+      const existing = phoneNormalized
+        ? current.customers.find((customer) => customer.phoneNormalized === phoneNormalized)
+        : undefined;
+      const customer: Customer = {
+        id: existing?.id ?? newCustomerId,
+        fullName: draft.fullName,
+        phoneRaw: existing?.phoneRaw ?? draft.phoneRaw,
+        phoneNormalized,
+      };
+      const appointment: Appointment & { customerName: string } = {
+        id: appointmentId,
+        customerId: customer.id,
+        customerName: draft.fullName,
+        appointmentDate: draft.appointmentDate,
+        appointmentTime: draft.appointmentTime,
+        source: draft.source,
+        depositVnd: draft.depositVnd,
+        status: 'active',
+      };
       return {
         ...current,
         customers: existing
-          ? current.customers
-          : [...current.customers, newCustomer],
-        appointments: [
-          ...current.appointments,
-          {
-            ...fields,
-            id,
-            customerId: (existing ?? newCustomer).id,
-            bookingName: fullName,
-            status: 'active',
-          },
-        ],
+          ? current.customers.map((row) => row.id === customer.id ? customer : row)
+          : [...current.customers, customer],
+        appointments: [...current.appointments, appointment],
       };
     });
   }
@@ -108,6 +105,7 @@ export function useDemo() {
     id: string,
     change: AppointmentChange | { status: 'cancelled' },
   ) {
+    const newCustomerId = crypto.randomUUID();
     setData((current) => {
       if (
         current.bills.some(
@@ -115,13 +113,32 @@ export function useDemo() {
         )
       )
         return current;
+      const appointment = current.appointments.find((row) => row.id === id && row.status === 'active');
+      if (!appointment) return current;
+      const { phoneRaw, ...fields } = 'status' in change ? { ...change, phoneRaw: undefined } : change;
+      let customerId = appointment.customerId;
+      let customers = current.customers;
+      const customer = customers.find((row) => row.id === customerId)!;
+      if (phoneRaw !== undefined && normalizePhone(phoneRaw) !== customer.phoneNormalized) {
+        const phoneNormalized = normalizePhone(phoneRaw);
+        const match = phoneNormalized
+          ? customers.find((row) => row.phoneNormalized === phoneNormalized)
+          : undefined;
+        const shared = current.appointments.some((row) => row.id !== id && row.customerId === customerId);
+        if (match) {
+          if (!shared) customers = customers.filter((row) => row.id !== customerId);
+          customerId = match.id;
+        } else if (shared) {
+          customerId = newCustomerId;
+          customers = [...customers, { id: customerId, fullName: appointment.customerName, phoneRaw, phoneNormalized }];
+        } else {
+          customers = customers.map((row) => row.id === customerId ? { ...row, phoneRaw, phoneNormalized } : row);
+        }
+      }
       return {
         ...current,
-        appointments: current.appointments.map((appointment) =>
-          appointment.id === id && appointment.status === 'active'
-            ? { ...appointment, ...change }
-            : appointment,
-        ),
+        customers,
+        appointments: current.appointments.map((row) => row.id === id ? { ...row, ...fields, customerId } : row),
       };
     });
   }
@@ -189,14 +206,14 @@ export function useDemo() {
     }));
   }
 
-  function addUser(draft: AccountDraft) {
+  function addUser(draft: AccountDraft): string | undefined {
     const email = draft.email?.trim().toLowerCase() || null;
     const phoneRaw = draft.phoneRaw?.trim() || undefined;
     const phone = phoneRaw ? normalizePhone(phoneRaw) : '';
     if (email && data.users.some((user) => user.email === email))
-      throw new ApiError(409, undefined, { code: 'EMAIL_EXISTS', message: 'Email này đã có tài khoản mẫu.' });
+      return 'Email này đã có tài khoản mẫu.';
     if (phone && data.users.some((user) => user.phoneRaw && normalizePhone(user.phoneRaw) === phone))
-      throw new ApiError(409, undefined, { code: 'PHONE_EXISTS', message: 'Số điện thoại này đã có tài khoản mẫu.' });
+      return 'Số điện thoại này đã có tài khoản mẫu.';
     const user: User = {
       id: crypto.randomUUID(),
       fullName: draft.fullName.trim(),
@@ -206,6 +223,7 @@ export function useDemo() {
       isActive: true,
     };
     setData((current) => ({ ...current, users: [...current.users, user] }));
+    return undefined;
   }
 
   function changeCommission(

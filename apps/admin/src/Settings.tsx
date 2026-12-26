@@ -3,8 +3,6 @@ import {
   addDays,
   commissionAt,
   displayDate,
-  isMaskedPhone,
-  normalizePhone,
   roles,
   store,
   type Role,
@@ -33,6 +31,13 @@ const permission = {
     'Quyền dự kiến: ghi và xem bill của mình, xem ảnh trong bill đó. Phạm vi xem lịch đang chờ chốt.',
 };
 
+const staffDialogTitles = {
+  edit: 'Sửa thông tin nhân viên',
+  reset: 'Đặt lại mật khẩu',
+  remove: 'Xóa tài khoản nhân viên?',
+};
+type StaffDialog = keyof typeof staffDialogTitles;
+
 export default function Settings({
   demo, session, actions, accountRevision, today, openAccount, notify,
 }: {
@@ -44,28 +49,31 @@ export default function Settings({
   openAccount: () => void;
   notify: (message: string) => void;
 }) {
-  if (session?.user.role === 'staff') {
-    return (
-      <section className="page active" id="page-settings" aria-labelledby="title-settings">
-        <Heading
-          kicker="Thiết lập"
-          title="Cài đặt"
-          subtitle="Quản lý mật khẩu của bạn"
-          id="title-settings"
-          demo={false}
-        />
-        <div className="session-actions">
-          <PasswordAction session={session} label="Đặt lại mật khẩu" />
-        </div>
-      </section>
-    );
-  }
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [staffDialog, setStaffDialog] = useState<{ user: User; action: StaffDialog }>();
 
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
     const staff = users.filter((user) => user.role === 'staff' && user.isActive);
     return (
       <>
+        <div className="section-head">
+          <h2>Tài khoản & phân quyền</h2>
+          {(demo || writable) && (
+            <button className="secondary account-create" type="button" onClick={openAccount}>
+              Tạo tài khoản
+            </button>
+          )}
+        </div>
+        <AccountList
+          users={users}
+          change={writable ? async (id, changes) => {
+            await writable.changeAccount(id, changes);
+            reload();
+            notify('Đã cập nhật quyền tài khoản.');
+          } : undefined}
+          openStaff={(user, action) => setStaffDialog({ user, action })}
+        />
         <div className="section-head"><h2>Hoa hồng nhân viên</h2></div>
         {!staff.length && <Empty>Chưa có nhân viên hoạt động</Empty>}
         <div className="list">
@@ -91,19 +99,6 @@ export default function Settings({
             />
           ))}
         </div>
-        <div className="section-head">
-          <h2>Tài khoản & phân quyền</h2>
-          {(demo || writable) && (
-            <button className="text-button" type="button" onClick={openAccount}>
-              Tạo tài khoản
-            </button>
-          )}
-        </div>
-        <AccountList users={users} change={writable ? async (id, changes) => {
-          await writable.changeAccount(id, changes);
-          reload();
-          notify('Đã cập nhật quyền tài khoản.');
-        } : undefined} />
       </>
     );
   }
@@ -135,6 +130,29 @@ export default function Settings({
           {accounts}
         </Phase3Query>
       ) : accounts(demo?.users ?? [])}
+      {staffDialog && (
+        <Dialog title={staffDialogTitles[staffDialog.action]} onClose={() => setStaffDialog(undefined)}>
+          {staffDialog.action === 'edit' ? (
+            <>
+              <Field label="Tên nhân viên"><input defaultValue={staffDialog.user.fullName} /></Field>
+              <Field label="Số điện thoại"><input type="tel" defaultValue={staffDialog.user.phoneRaw ?? ''} /></Field>
+              {staffDialog.user.email && (
+                <Field label="Email"><input type="email" defaultValue={staffDialog.user.email} /></Field>
+              )}
+              <p className="note">Tính năng lưu thông tin nhân viên chưa khả dụng.</p>
+            </>
+          ) : (
+            <p className="account-dialog-copy">
+              {staffDialog.action === 'reset'
+                ? 'Tính năng đặt lại mật khẩu nhân viên chưa khả dụng.'
+                : 'Tính năng xóa tài khoản nhân viên chưa khả dụng.'}
+            </p>
+          )}
+          <button className="secondary full" type="button" onClick={() => setStaffDialog(undefined)}>
+            Quay lại
+          </button>
+        </Dialog>
+      )}
       <div className="section-head"><h2>Quyền theo vai trò</h2></div>
       <div className="card pad permission-list">
         {(['admin', 'staff'] as const).map((role) => (
@@ -145,26 +163,19 @@ export default function Settings({
         ))}
       </div>
       {session ? (
-        <div className="session-actions">
-          <PasswordAction session={session} label="Đổi mật khẩu" />
-          <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
-        </div>
+        <>
+          <div className="session-actions">
+            <button className="secondary" type="button" onClick={() => setPasswordOpen(true)}>Đổi mật khẩu</button>
+            <button className="secondary" type="button" onClick={session.logout}>Đăng xuất</button>
+          </div>
+          {passwordOpen && (
+            <Dialog title="Đổi mật khẩu" onClose={() => setPasswordOpen(false)}>
+              <PasswordForm session={session} />
+            </Dialog>
+          )}
+        </>
       ) : <p className="note">Tài khoản mẫu chỉ tồn tại trong phiên xem này.</p>}
     </section>
-  );
-}
-
-function PasswordAction({ session, label }: { session: AdminReadSession; label: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button className="secondary" type="button" onClick={() => setOpen(true)}>{label}</button>
-      {open && (
-        <Dialog title={label} onClose={() => setOpen(false)}>
-          <PasswordForm session={session} />
-        </Dialog>
-      )}
-    </>
   );
 }
 
@@ -192,28 +203,28 @@ function resolveUiMinPasswordLength(): number {
 const minPasswordLength = resolveUiMinPasswordLength();
 
 function PasswordForm({ session }: { session: AdminReadSession }) {
-  const action = useFormAction(['currentPassword', 'newPassword', 'confirmation']);
+  const action = useFormAction();
 
   return (
-    <form method="post" aria-busy={action.busy} onChange={action.onChange} onInvalid={action.onInvalid} onSubmit={(event) => {
+    <form method="post" aria-busy={action.busy} onChange={() => action.setError('')} onSubmit={(event) => {
       event.preventDefault();
       const form = event.currentTarget;
-      const fields = new FormData(form);
-      const current = String(fields.get('currentPassword') ?? '');
-      const next = String(fields.get('newPassword') ?? '');
-      if ([...next].length < minPasswordLength || new TextEncoder().encode(next).length > maxPasswordBytes) {
-        action.rejectField(form, 'newPassword', `Mật khẩu mới cần ít nhất ${minPasswordLength} ký tự và tối đa ${maxPasswordBytes} byte UTF-8.`);
-        return;
-      }
-      if (current === next) {
-        action.rejectField(form, 'newPassword', 'Mật khẩu mới phải khác mật khẩu hiện tại.');
-        return;
-      }
-      if (next !== fields.get('confirmation')) {
-        action.rejectField(form, 'confirmation', 'Hai ô mật khẩu mới chưa khớp.');
-        return;
-      }
       void action.run(async () => {
+        const fields = new FormData(form);
+        const current = String(fields.get('currentPassword') ?? '');
+        const next = String(fields.get('newPassword') ?? '');
+        if ([...next].length < minPasswordLength || new TextEncoder().encode(next).length > maxPasswordBytes) {
+          action.setError(`Mật khẩu mới cần ít nhất ${minPasswordLength} ký tự và tối đa ${maxPasswordBytes} byte UTF-8.`);
+          return;
+        }
+        if (current === next) {
+          action.setError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+          return;
+        }
+        if (next !== fields.get('confirmation')) {
+          action.setError('Hai ô mật khẩu mới chưa khớp.');
+          return;
+        }
         try {
           await changeAdminPassword(current, next, session.signal);
           form.reset();
@@ -225,11 +236,11 @@ function PasswordForm({ session }: { session: AdminReadSession }) {
             return;
           }
           if (error instanceof ApiError && error.code === 'INVALID_CURRENT_PASSWORD') {
-            action.setFieldError('currentPassword', 'Mật khẩu hiện tại không đúng.');
+            action.setError('Mật khẩu hiện tại không đúng.');
           } else if (error instanceof ApiError && error.status === 429) {
             action.setError('Quá nhiều lần thử đổi mật khẩu. Vui lòng đợi 15 phút rồi thử lại.');
           } else if (error instanceof ApiError && error.code === 'VALIDATION') {
-            throw error;
+            action.setError('Vui lòng kiểm tra yêu cầu mật khẩu và thử lại.');
           } else {
             action.setError('Chưa xác nhận được kết quả. Nếu phiên đã kết thúc, hãy thử đăng nhập bằng mật khẩu mới.');
           }
@@ -240,15 +251,13 @@ function PasswordForm({ session }: { session: AdminReadSession }) {
         Dùng ít nhất {minPasswordLength} ký tự và tối đa {maxPasswordBytes} byte UTF-8. Sau khi đổi, mọi thiết bị sẽ cần đăng nhập lại.
       </p>
       <fieldset className="form-fields" disabled={action.busy}>
-        <Field label="Mật khẩu hiện tại" error={action.fieldErrors.currentPassword}>
+        <Field label="Mật khẩu hiện tại">
           <input type="password" name="currentPassword" autoComplete="current-password" maxLength={256} required />
         </Field>
-        <Field label="Mật khẩu mới" error={action.fieldErrors.newPassword}>
-          <input type="password" name="newPassword" autoComplete="new-password" maxLength={256} aria-describedby="password-requirements" onChange={() => {
-            if (action.fieldErrors.confirmation) action.setFieldError('confirmation', '');
-          }} required />
+        <Field label="Mật khẩu mới">
+          <input type="password" name="newPassword" autoComplete="new-password" maxLength={256} aria-describedby="password-requirements" required />
         </Field>
-        <Field label="Nhập lại mật khẩu mới" error={action.fieldErrors.confirmation}>
+        <Field label="Nhập lại mật khẩu mới">
           <input type="password" name="confirmation" autoComplete="new-password" maxLength={256} required />
         </Field>
       </fieldset>
@@ -279,26 +288,27 @@ function StoreCard({ details }: { details: StoreDetails }) {
 }
 
 function AccountList({
-  users, change,
+  users, change, openStaff,
 }: {
   users: User[];
   change?: (id: string, changes: AccountChange) => Promise<void>;
+  openStaff?: (user: User, action: StaffDialog) => void;
 }) {
   return (
     <div className="card pad">
       {users.map((user) => {
-        const contact = [user.email, user.phoneRaw].filter(Boolean).join(' · ');
+        const contact = user.phoneRaw || user.email || 'Chưa có liên hệ';
         const summary = (
           <span className="setting-row">
             <span>
               <strong>{user.fullName}</strong>
-              <small>{contact ? `${contact} · ` : ''}{user.isActive ? 'Hoạt động' : 'Đã khóa'}</small>
+              <small>{contact} · {user.isActive ? 'Hoạt động' : 'Đã khóa'}</small>
             </span>
             <span className="pill">{roles[user.role]}</span>
           </span>
         );
-        return change
-          ? <AccountRow key={user.id} user={user} summary={summary} change={change} />
+        return change || (user.role === 'staff' && openStaff)
+          ? <AccountRow key={user.id} user={user} summary={summary} change={change} openStaff={openStaff} />
           : <div className="account-row" key={user.id}>{summary}</div>;
       })}
     </div>
@@ -306,48 +316,92 @@ function AccountList({
 }
 
 function AccountRow({
-  user, summary, change,
+  user, summary, change, openStaff,
 }: {
   user: User;
   summary: ReactNode;
-  change: (id: string, changes: AccountChange) => Promise<void>;
+  change?: (id: string, changes: AccountChange) => Promise<void>;
+  openStaff?: (user: User, action: StaffDialog) => void;
 }) {
-  const action = useFormAction(['role', 'isActive']);
-  const [role, setRole] = useState(user.role);
-  const [isActive, setActive] = useState(user.isActive);
-  const unchanged = role === user.role && isActive === user.isActive;
+  const staff = user.role === 'staff' && openStaff;
   return (
     <details className="account-row">
       <summary>{summary}</summary>
-      <form
-        onChange={action.onChange}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!unchanged) void action.run(() => change(user.id, {
-            ...(role !== user.role && { role }),
-            ...(isActive !== user.isActive && { isActive }),
-          }));
-        }}
-      >
-        <Field label="Vai trò" error={action.fieldErrors.role}>
-          <select name="role" value={role} disabled={action.busy} onChange={(event) => setRole(event.target.value as Role)}>
+      {staff ? (
+        <div className="account-details">
+          <section className="staff-information">
+            <div className="staff-information-head">
+              <h3>Thông tin nhân viên</h3>
+              <button className="text-button" type="button" onClick={() => staff(user, 'edit')}
+                aria-label="Sửa thông tin nhân viên">
+                Sửa thông tin
+              </button>
+            </div>
+            <dl>
+              <dt>Tên nhân viên</dt><dd>{user.fullName}</dd>
+              {user.phoneRaw && (
+                <><dt>Số điện thoại</dt><dd>{user.phoneRaw}</dd></>
+              )}
+              {user.email && (
+                <><dt>Email</dt><dd>{user.email}</dd></>
+              )}
+            </dl>
+          </section>
+          <AccountPermissions user={user} change={change} />
+          <div className="account-actions">
+            <button className="secondary" type="button" onClick={() => staff(user, 'reset')}>
+              Đặt lại mật khẩu
+            </button>
+            <button className="secondary" type="button" onClick={() => staff(user, 'remove')}>
+              Xóa tài khoản
+            </button>
+          </div>
+        </div>
+      ) : <AccountPermissions user={user} change={change} />}
+    </details>
+  );
+}
+
+function AccountPermissions({ user, change }: {
+  user: User;
+  change?: (id: string, changes: AccountChange) => Promise<void>;
+}) {
+  const action = useFormAction();
+  const [role, setRole] = useState(user.role);
+  const [isActive, setActive] = useState(user.isActive);
+  const unchanged = role === user.role && isActive === user.isActive;
+  const staff = user.role === 'staff';
+  return (
+    <form
+      onChange={() => action.setError('')}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (change && !unchanged) void action.run(() => change(user.id, {
+          ...(role !== user.role && { role }),
+          ...(isActive !== user.isActive && { isActive }),
+        }));
+      }}
+    >
+      <div className={staff ? 'staff-access-fields' : undefined}>
+        <Field label={staff ? 'Quyền' : 'Vai trò'}>
+          <select value={role} disabled={action.busy} onChange={(event) => setRole(event.target.value as Role)}>
             <option value="admin">Quản trị</option>
             <option value="staff">Nhân viên</option>
           </select>
         </Field>
-        <Field label="Trạng thái tài khoản" error={action.fieldErrors.isActive}>
-          <select name="isActive" value={isActive ? 'active' : 'locked'} disabled={action.busy}
+        <Field label="Trạng thái tài khoản">
+          <select value={isActive ? 'active' : 'locked'} disabled={!change || action.busy}
             onChange={(event) => setActive(event.target.value === 'active')}>
             <option value="active">Hoạt động</option>
             <option value="locked">Đã khóa</option>
           </select>
         </Field>
-        {action.error && <p className="form-error" role="alert">{action.error}</p>}
-        <button type="submit" className="secondary full" disabled={unchanged || action.busy}>
-          {action.busy ? 'Đang lưu…' : 'Lưu quyền tài khoản'}
-        </button>
-      </form>
-    </details>
+      </div>
+      {action.error && <p className="form-error" role="alert">{action.error}</p>}
+      <button type="submit" className="secondary full" disabled={!change || unchanged || action.busy}>
+        {action.busy ? 'Đang lưu…' : 'Lưu quyền tài khoản'}
+      </button>
+    </form>
   );
 }
 
@@ -364,17 +418,16 @@ function CommissionForm({
   demo: boolean;
   save: (rate: number, day: string) => Promise<void>;
 }) {
-  const action = useFormAction(['rateBp', 'effectiveFrom']);
+  const action = useFormAction();
   return (
     <form
       className="card pad"
-      onChange={action.onChange}
-      onInvalid={action.onInvalid}
+      onChange={() => action.setError('')}
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         void action.run(() => save(
-          Math.round(Number(fields.get('rateBp')) * 100),
+          Math.round(Number(fields.get('rate')) * 100),
           String(fields.get('effectiveFrom')),
         ));
       }}
@@ -386,9 +439,9 @@ function CommissionForm({
         </div>
         <strong>{rateBp / 100}%</strong>
       </div>
-      <Field label={`Điều chỉnh hoa hồng (%) · ${user.fullName}`} error={action.fieldErrors.rateBp}>
+      <Field label={`Điều chỉnh hoa hồng (%) · ${user.fullName}`}>
         <input
-          name="rateBp"
+          name="rate"
           type="number"
           min="0"
           max="100"
@@ -399,7 +452,7 @@ function CommissionForm({
           required
         />
       </Field>
-      <Field label="Áp dụng từ ngày" error={action.fieldErrors.effectiveFrom}>
+      <Field label="Áp dụng từ ngày">
         <input
           name="effectiveFrom"
           type="date"
@@ -421,101 +474,81 @@ export function CreateAccount({
   demo, save,
 }: {
   demo: boolean;
-  save: (body: AccountDraft) => Promise<void>;
+  save: (body: AccountDraft) => Promise<string | undefined>;
 }) {
   const [role, setRole] = useState<Role>('staff');
-  const action = useFormAction(['fullName', 'phoneRaw', 'email', 'role'], {
-    errorCodes: { EMAIL_EXISTS: 'email', PHONE_EXISTS: 'phoneRaw' },
-  });
+  const action = useFormAction();
   const isAdmin = role === 'admin';
   return (
     <form
-      noValidate
-      aria-busy={action.busy}
       onSubmit={(event) => {
         event.preventDefault();
-        const form = event.currentTarget;
-        const fields = new FormData(form);
-        const draft = normalizeAccountDraft({
-          fullName: String(fields.get('fullName') ?? ''),
-          phoneRaw: String(fields.get('phoneRaw') ?? ''),
-          email: isAdmin ? String(fields.get('email') ?? '') : '',
-          role,
+        const fields = new FormData(event.currentTarget);
+        const name = String(fields.get('name') ?? '').trim();
+        const phoneRaw = isAdmin ? '' : String(fields.get('phone') ?? '').trim();
+        const email = isAdmin ? String(fields.get('email') ?? '').trim() : '';
+        if (!name) {
+          action.setError('Nhập tên người dùng.');
+          return;
+        }
+        if (isAdmin && !email) {
+          action.setError('Cần email hợp lệ cho tài khoản quản trị.');
+          return;
+        }
+        if (!isAdmin && !phoneRaw) {
+          action.setError('Nhập số điện thoại nhân viên.');
+          return;
+        }
+        const draft = normalizeAccountDraft({ fullName: name, role, phoneRaw, email });
+        void action.run(async () => {
+          const failure = await save(draft);
+          if (failure) action.setError(failure);
         });
-        if (!draft.fullName) {
-          action.rejectField(form, 'fullName', 'Nhập tên người dùng.');
-          return;
-        }
-        if (isAdmin && !/^[^@\s]+@[^@\s]+$/.test(draft.email ?? '')) {
-          action.rejectField(form, 'email', 'Nhập email hợp lệ cho tài khoản quản trị.');
-          return;
-        }
-        if (draft.phoneRaw && isMaskedPhone(draft.phoneRaw)) {
-          action.rejectField(form, 'phoneRaw', 'Không thể lưu số điện thoại đã che. Vui lòng nhập số điện thoại đầy đủ.');
-          return;
-        }
-        if (!isAdmin) {
-          if (!draft.phoneRaw) {
-            action.rejectField(form, 'phoneRaw', 'Nhập số điện thoại nhân viên.');
-            return;
-          }
-          if (!/^0[0-9]{9,10}$/.test(normalizePhone(draft.phoneRaw))) {
-            action.rejectField(form, 'phoneRaw', 'Nhập số điện thoại 10–11 chữ số hoặc bắt đầu bằng +84.');
-            return;
-          }
-        }
-        void action.run(() => save(draft));
       }}
-      onChange={action.onChange}
+      onChange={() => action.setError('')}
     >
-      <Field label="Tên người dùng" error={action.fieldErrors.fullName}>
+      <Field label="Tên người dùng">
         <input
-          name="fullName"
-          placeholder={isAdmin ? 'Nhập tên quản trị viên' : 'Nhập tên nhân viên'}
+          name="name"
+          placeholder="Nhập tên nhân viên"
           maxLength={100}
           disabled={action.busy}
           required
         />
       </Field>
-      <Field label="Số điện thoại" error={action.fieldErrors.phoneRaw}>
-        <input
-          name="phoneRaw"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          maxLength={32}
-          disabled={action.busy}
-          placeholder={isAdmin ? 'Không bắt buộc' : '0901 234 567'}
-          required={!isAdmin}
-          aria-required={!isAdmin}
-          aria-describedby="create-account-hint"
-        />
-      </Field>
+      {!isAdmin && (
+        <Field label="Số điện thoại">
+          <input
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            disabled={action.busy}
+            placeholder="0901 234 567"
+            maxLength={32}
+            required
+          />
+        </Field>
+      )}
       {isAdmin && (
-        <Field label="Email đăng nhập" error={action.fieldErrors.email}>
+        <Field label="Email đăng nhập">
           <input
             name="email"
             type="email"
             autoComplete="email"
-            maxLength={254}
             disabled={action.busy}
             placeholder="ten@example.test"
+            maxLength={254}
             required
-            aria-required
-            aria-describedby="create-account-hint"
           />
         </Field>
       )}
-      <Field label="Vai trò" error={action.fieldErrors.role}>
+      <Field label="Vai trò">
         <select
           name="role"
           value={role}
           disabled={action.busy}
-          onChange={(event) => {
-            action.setFieldError('email', '');
-            action.setFieldError('phoneRaw', '');
-            setRole(event.target.value as Role);
-          }}
+          onChange={(event) => setRole(event.target.value as Role)}
         >
           <option value="staff">Nhân viên</option>
           <option value="admin">Quản trị</option>
@@ -530,10 +563,10 @@ export function CreateAccount({
           {action.error}
         </p>
       )}
-      <p className="note" id="create-account-hint">{demo
+      <p className="note">{demo
         ? 'Tài khoản chỉ tồn tại trong phiên xem này.'
         : isAdmin
-          ? 'Tài khoản quản trị bắt buộc có email hợp lệ.'
+          ? 'Tài khoản quản trị cần email hợp lệ.'
           : 'Nhân viên chỉ cần tên và số điện thoại.'}</p>
       <button className="primary full" type="submit" disabled={action.busy}>
         {action.busy ? 'Đang lưu…' : demo ? 'Tạo tài khoản mẫu' : 'Tạo tài khoản'}

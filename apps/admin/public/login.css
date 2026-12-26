@@ -1,10 +1,5 @@
 :root {
   color-scheme: light;
-  --panel-border: #896e63;
-  --control-border: #806457;
-  --accent: #702f3d;
-  --error: #8b2439;
-  --error-surface: #fbeef0;
   font: 16px/1.5 system-ui, sans-serif;
   color: #30221f;
   background: #f5ede4;
@@ -23,7 +18,7 @@ main {
   width: min(100%, 26rem);
   box-sizing: border-box;
   background: #fffdfa;
-  border: 2px solid var(--panel-border);
+  border: 1px solid #c9b6a8;
   border-radius: 18px;
   padding: clamp(1.25rem, 5vw, 2rem);
   box-shadow: 0 14px 35px rgb(65 34 38 / 7%);
@@ -66,7 +61,7 @@ input, button {
   box-sizing: border-box;
   width: 100%;
   min-height: 3rem;
-  border: 2px solid var(--control-border);
+  border: 1px solid #9a7e70;
   border-radius: .625rem;
   padding: .625rem .75rem;
   font: inherit;
@@ -77,27 +72,16 @@ input {
 }
 button {
   border-color: transparent;
-  background: var(--accent);
+  background: #702f3d;
   color: #fffdfa;
   cursor: pointer;
-  font-weight: 700;
-}
-input:is([aria-invalid='true'], :user-invalid) {
-  border-color: var(--error);
-  border-style: dashed;
-  background: var(--error-surface);
-}
-.field-error {
-  margin: 0;
-  color: var(--error);
-  font-size: .875rem;
   font-weight: 700;
 }
 button:hover {
   background: #542330;
 }
-input:focus, button:focus-visible {
-  outline: 3px solid var(--accent);
+:focus-visible {
+  outline: 3px solid #702f3d;
   outline-offset: 2px;
 }
 .notice {
@@ -108,7 +92,6 @@ input:focus, button:focus-visible {
   background: #e2eee6;
 }
 .notice.error {
-  background: var(--error-surface);
-  color: var(--error);
-  border-inline-start: 3px solid currentColor;
+  background: #f7e4e7;
+  color: #702f3d;
 }

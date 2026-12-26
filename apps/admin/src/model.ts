@@ -21,17 +21,12 @@ export interface AppointmentDraft {
 
 export interface Appointment {
   id: string;
-  customerId: string | null;
+  customerId: string;
   appointmentDate: string;
   appointmentTime: string;
   source: Source;
   depositVnd: number;
   status: 'active' | 'cancelled';
-}
-
-interface DemoAppointment extends Appointment {
-  customerId: string;
-  bookingName?: string;
 }
 
 export interface BillDraft {
@@ -79,18 +74,16 @@ export interface Commission {
 
 export type CustomerSummary = Pick<Customer, 'id' | 'fullName' | 'phoneRaw'>;
 
-type BookingCustomer = Omit<CustomerSummary, 'id'> & { id: string | null };
-
 export interface AppointmentRow extends Appointment {
   revision?: number;
-  customer: BookingCustomer;
+  customer: CustomerSummary;
   billId: string | null;
   staffId: string | null;
   staffName: string | null;
 }
 
 export interface BillRow extends Bill {
-  customer: BookingCustomer;
+  customer: CustomerSummary;
   staffName: string | null;
 }
 
@@ -177,29 +170,11 @@ export function inRange(date: string, range: ReturnType<typeof dateRange>) {
 
 export const normalizePhone = (phone: string) =>
   phone.replace(/\s/g, '').replace(/^\+84/, '0');
-export const isMaskedPhone = (phone: string) => /[xX*•…]/.test(phone);
-export const matchesCustomer = (
-  customer: Pick<Customer, 'fullName' | 'phoneRaw'>,
-  term: string,
-  options?: { allowPhone?: boolean },
-) => {
-  const trimmed = term.trim();
-  if (!trimmed) return true;
-  const allowPhone = options?.allowPhone ?? true;
-  if (!allowPhone) {
-    const stripped = trimmed.replace(/[ \t\u00a0().-]+/g, '');
-    if ((stripped.match(/\d/g)?.length ?? 0) >= 2) return false;
-    return customer.fullName
-      .toLocaleLowerCase('vi')
-      .includes(trimmed.toLocaleLowerCase('vi'));
-  }
-  return (
-    customer.fullName
-      .toLocaleLowerCase('vi')
-      .includes(trimmed.toLocaleLowerCase('vi')) ||
-    normalizePhone(customer.phoneRaw).includes(normalizePhone(trimmed))
-  );
-};
+export const matchesCustomer = (customer: CustomerSummary, term: string) =>
+  customer.fullName
+    .toLocaleLowerCase('vi')
+    .includes(term.trim().toLocaleLowerCase('vi')) ||
+  normalizePhone(customer.phoneRaw).includes(normalizePhone(term.trim()));
 
 export const appointmentOrder = (a: Appointment, b: Appointment) =>
   a.appointmentDate.localeCompare(b.appointmentDate) ||
@@ -263,7 +238,7 @@ export function demoData(now: Date) {
       isActive: true,
     },
   ];
-  const appointments: DemoAppointment[] = [
+  const appointments: Appointment[] = [
     {
       id: 'a1',
       customerId: 'c1',
@@ -407,7 +382,16 @@ export function demoData(now: Date) {
       effectiveFrom: yesterday,
     },
   ];
-  return { customers, users, appointments, bills, commissions };
+  return {
+    customers,
+    users,
+    appointments: appointments.map((appointment) => ({
+      ...appointment,
+      customerName: customers.find(({ id }) => id === appointment.customerId)!.fullName,
+    })),
+    bills,
+    commissions,
+  };
 }
 
 export function commissionAt(

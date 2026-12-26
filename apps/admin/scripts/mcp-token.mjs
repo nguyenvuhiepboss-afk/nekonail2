@@ -21,24 +21,9 @@ export const MCP_READ_SCOPES = Object.freeze([
   'crm.reports.read',
 ]);
 
-export const MCP_CUSTOMER_SCOPES = Object.freeze([
-  'crm.customer_appointments.self.read',
-  'crm.customer_links.verify',
-]);
-
-const READ_SCOPE_SET = new Set([...MCP_READ_SCOPES, ...MCP_CUSTOMER_SCOPES]);
-const CUSTOMER_SCOPE_SET = new Set(MCP_CUSTOMER_SCOPES);
+const READ_SCOPE_SET = new Set(MCP_READ_SCOPES);
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const TOKEN_PREFIX_LENGTH = 16;
-
-function assertScopeIsolation(scopes) {
-  const hasCustomerScope = scopes.some((scope) => CUSTOMER_SCOPE_SET.has(scope));
-  if (hasCustomerScope && scopes.length > 1) {
-    throw new Error(
-      'Invalid scopes: customer scopes (crm.customer_appointments.self.read, crm.customer_links.verify) must be issued alone and cannot be mixed with staff or other scopes.',
-    );
-  }
-}
 
 function sqlString(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
@@ -89,7 +74,6 @@ export function parseScopes(raw) {
       throw new Error(`Scope not allowed in Phase 1 (read-only): ${scope}`);
     }
   }
-  assertScopeIsolation(unique);
   return unique;
 }
 
@@ -166,7 +150,6 @@ export function buildIssueSql({
   if (!Array.isArray(scopes) || scopes.length === 0 || !scopes.every((s) => READ_SCOPE_SET.has(s))) {
     throw new Error('Invalid scopes: Phase 1 allows read-only scopes only.');
   }
-  assertScopeIsolation(scopes);
 
   const { rawToken, tokenPrefix, tokenDigest } = generateToken(env);
   const expiresAt = nowSeconds + days * 24 * 60 * 60;
@@ -174,12 +157,8 @@ export function buildIssueSql({
 
   if (createServiceUser) {
     const uName = assertLabel(serviceUserName ?? safeName, '--service-name');
-    const rawEmail = serviceUserEmail ?? `${userId}@service.invalid`;
-    if (typeof rawEmail !== 'string' || CONTROL_CHAR_RE.test(rawEmail)) {
-      throw new Error('Invalid --service-email.');
-    }
-    const uEmail = rawEmail.trim().toLowerCase();
-    if (uEmail.length > 254 || CONTROL_CHAR_RE.test(uEmail) || !EMAIL_PATTERN.test(uEmail)) {
+    const uEmail = String(serviceUserEmail ?? `${userId}@service.invalid`).trim().toLowerCase();
+    if (uEmail.length > 254 || !EMAIL_PATTERN.test(uEmail)) {
       throw new Error('Invalid --service-email.');
     }
     lines.push(
@@ -253,7 +232,6 @@ function usage() {
   return [
     'Usage:',
     '  node scripts/mcp-token.mjs issue --env preview|production --name LABEL --user-id ID --created-by ADMIN_ID [--days N] [--scopes s1,s2] [--create-service-user [--service-name NAME] [--service-email EMAIL]] [--dry-run]',
-  '    (scopes default to the 7 staff read scopes; pass --scopes crm.customer_appointments.self.read or --scopes crm.customer_links.verify explicitly for Javis customer lookup/linking)',
     '  node scripts/mcp-token.mjs revoke --env preview|production --id TOKEN_ID --revoked-by ADMIN_ID [--dry-run]',
     '  node scripts/mcp-token.mjs list [--env preview|production]',
   ].join('\n');

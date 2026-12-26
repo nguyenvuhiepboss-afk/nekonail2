@@ -1,14 +1,14 @@
 # Backend đợt 2
 
-Các đường dẫn đợt 2 nằm trong [OpenAPI đợt 2](api-phase2.openapi.yaml) và [hợp đồng chung](api.md) và được mở trong Pages với `ADMIN_PHASE2_DEMO=1` trên môi trường dùng dữ liệu giả. Mọi thao tác ghi cần `Idempotency-Key` ổn định và phiên Admin cùng nguồn.
+Hợp đồng đọc của đợt 1 giữ nguyên. Các đường dẫn đợt 2 nằm trong [OpenAPI đợt 2](api-phase2.openapi.yaml) và [hợp đồng chung](api.md) và được mở trong Pages với `ADMIN_PHASE2_DEMO=1` trên môi trường dùng dữ liệu giả. Mọi thao tác ghi cần `Idempotency-Key` ổn định và phiên Admin cùng nguồn.
 
-- Lịch trả thêm `revision` (bắt đầu từ 1). Gửi `revision` khi sửa hoặc hủy để phát hiện dữ liệu đã đổi. `GET /api/appointments/{id}` đọc lại lịch theo ID. Tạo lịch cùng số điện thoại được lưu ngay với tên đã nhập. Chạy migration `0009_appointment_booking_name.sql` trước khi triển khai máy chủ đọc và ghi lịch. Khi đã phát sinh lịch khác tên trên cùng số, các bản máy chủ dùng để quay lui phải giữ điều kiện lọc hồ sơ để tránh hiển thị lịch hoặc bill cho nhầm người.
+- Lịch trả thêm `revision` (bắt đầu từ 1). Gửi `revision` khi sửa hoặc hủy để phát hiện dữ liệu đã đổi. `GET /api/appointments/{id}` đọc lại lịch theo ID. Nếu khách khác tên gửi lại với `customerId` trong lỗi `CUSTOMER_CONFIRM` và dùng khóa mới.
 - `GET /api/staff` trả `{items:[{id,fullName}]}` để chọn người làm. `POST /api/bills` cấp ID ảnh cho `uploadKeys` theo thứ tự. `PUT /api/bills/{billId}/images/{imageId}` gửi JPEG/WebP nhị phân và khóa ổn định, có thể dùng chính `uploadKey`. Xem ảnh bằng GET qua cùng đường dẫn.
 - `GET /api/today` trả các số liệu trong hợp đồng cùng `upcomingAppointments`. `pendingBills` lấy tối đa 50 bill mới nhất từ mọi ngày. Để duyệt hết dùng danh sách phân trang `GET /api/bills?status=pending` và bộ lọc đang chọn.
 
 ## Chạy thử và kiểm tra
 
-1. Từ `apps/admin/`, chạy `npm ci`, `npm test` và `npm run build` với Node 22. Áp dụng các migration theo [D1 cục bộ](d1.md) trước khi chạy bản build.
+1. Từ `apps/admin/`, chạy `npm ci`, `npm test` và `npm run build` với Node 22. Áp dụng cả hai migration theo [D1 cục bộ](d1.md) trước khi chạy bản build.
 2. Preview cần tài khoản Admin và D1 thử riêng theo [hướng dẫn đăng nhập](backend.md). Gắn bucket R2 riêng tư dùng cho dữ liệu mẫu với binding `PREVIEW_BILL_IMAGES` trong đúng môi trường. Khi chạy Pages cục bộ, thêm `--binding ADMIN_PHASE2_DEMO=1 --r2 PREVIEW_BILL_IMAGES=neko-admin-preview-images` vào lệnh trong hướng dẫn đăng nhập. Dùng dữ liệu tổng hợp và tài khoản thử đã được cấp quyền. Ảnh `i1` từ fixture đợt 1 là tham chiếu giả cố ý thiếu nội dung, dùng lịch `a3` hoặc tạo lịch mới để thử tải ảnh hoàn chỉnh. [R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)
 3. Tạo bill với hai khóa ảnh, tải ảnh thứ nhất, gián đoạn ảnh thứ hai, tải lại chi tiết và gửi lại cùng tệp/khóa. Giới hạn thử tối đa 5 ảnh mỗi bill, 5.000.000 byte mỗi ảnh và cạnh tối đa 1600 px. Canvas của frontend bỏ siêu dữ liệu. API kiểm tra khung ảnh và từ chối phân đoạn chứa siêu dữ liệu. Nếu tệp gốc của một ảnh đã giữ chỗ không thể phục hồi, thao tác hủy bill mẫu và lập bill thay thế giữ lịch sử. API chưa có thao tác gỡ riêng một ảnh đã giữ chỗ.
 4. Nếu nhận `429`, tôn trọng `Retry-After`. Với mất mạng hoặc `503`, thử lại có giới hạn với cùng dữ liệu và khóa. Yêu cầu trùng trả bản ghi hiện tại của cùng ID, kể cả khi trạng thái đã đổi từ lúc ghi. `409` yêu cầu tải lại dữ liệu hoặc sửa đầu vào theo mã lỗi.

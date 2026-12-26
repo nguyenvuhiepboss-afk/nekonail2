@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { setup } from './admin-test-harness.mjs';
 
-test('history captures appointment and bill changes once without customer data', async (t) => {
+test('history captures appointment and bill changes once without storing customer data in snapshots', async (t) => {
   const { api, sqlite } = setup(t);
   const original = {
     fullName: 'Khách riêng tư', phoneRaw: '0123456789', appointmentDate: '2026-12-20',
@@ -52,10 +52,38 @@ test('history captures appointment and bill changes once without customer data',
   assert.equal(items['bill.image.ready'].entityLabel, bill.data.billCode);
   assert.deepEqual(items['bill.approve'].changes, [{ field: 'status', before: 'pending', after: 'approved' }]);
   assert.deepEqual(items['bill.cancel'].changes, [{ field: 'status', before: 'approved', after: 'cancelled' }]);
-  const serialized = JSON.stringify(response.data) + sqlite.prepare('SELECT group_concat(change_summary) value FROM audit_log').get().value;
+  const serialized = JSON.stringify(response.data.items.filter(({ action }) => !action.startsWith('appointment.')))
+    + sqlite.prepare('SELECT group_concat(change_summary) value FROM audit_log').get().value;
   assert.equal(serialized.includes(original.fullName), false);
   assert.equal(serialized.includes(original.phoneRaw), false);
   assert.equal(serialized.includes('history-photo'), false);
+});
+
+test('appointment history identifies the booked customer when two names share a phone', async (t) => {
+  const { api } = setup(t);
+  const phone = '0000000029';
+  const booking = {
+    phoneRaw: phone, appointmentDate: '2026-12-20', appointmentTime: '09:00', source: 'organic',
+  };
+  const first = await api('/appointments', 'POST', { ...booking, fullName: 'Khách mẫu A' }, 'history-shared-first');
+  const second = await api('/appointments', 'POST', {
+    ...booking, fullName: 'Khách mẫu B', phoneRaw: '+84 ' + phone.slice(1), appointmentTime: '10:00',
+  }, 'history-shared-second');
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal(first.data.customerId, second.data.customerId);
+  assert.equal((await api('/appointments/' + first.data.id + '/cancel', 'POST', {}, 'history-shared-cancel')).status, 200);
+
+  const { data } = await api('/audit-history?category=appointment');
+  for (const [action, id, name] of [
+    ['appointment.create', first.data.id, 'Khách mẫu A'],
+    ['appointment.create', second.data.id, 'Khách mẫu B'],
+    ['appointment.cancel', first.data.id, 'Khách mẫu A'],
+  ]) {
+    const item = data.items.find(({ action: eventAction, entityId }) => eventAction === action && entityId === id);
+    assert.equal(item?.entityLabel, name);
+    assert.equal(item?.customerPhone, phone);
+  }
 });
 
 test('history is admin-only and filters and pages legacy events with timestamp ties', async (t) => {
@@ -76,7 +104,10 @@ test('history is admin-only and filters and pages legacy events with timestamp t
   assert.equal(next.data.nextCursor, null);
   assert.equal((await api('/audit-history?category=appointment&cursor=' + encodeURIComponent(page.data.nextCursor))).status, 422);
   assert.equal((await api('/audit-history?limit=101')).status, 422);
-  assert.deepEqual((await api('/audit-history')).data.items.map(({ id }) => id), ['event-3', 'event-2', 'event-1']);
+  const all = (await api('/audit-history')).data.items;
+  assert.deepEqual(all.map(({ id }) => id), ['event-3', 'event-2', 'event-1']);
+  assert.equal(all[2].entityLabel, 'Mẫu');
+  assert.equal(all[2].customerPhone, '0000000002');
   assert.equal((await api('/audit-history', 'GET', undefined, undefined, null)).status, 401);
   assert.equal((await api('/audit-history', 'GET', undefined, undefined, 'u1')).status, 403);
   assert.equal((await api('/audit-history', 'POST', {}, 'not-a-write')).status, 405);

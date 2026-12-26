@@ -36,6 +36,7 @@ function AuditEvent({ event }: { event: AuditHistoryEntry }) {
   return (
     <li className="card pad audit-event">
       <strong>{label}{event.entityLabel ? ' · ' + event.entityLabel : ''}</strong>
+      {event.customerPhone && <small className="audit-reference">SĐT {event.customerPhone}</small>}
       <div className="audit-meta">
         <span>{event.actorName}</span>
         <time dateTime={event.createdAt}>{timestamp.format(new Date(event.createdAt))}</time>
