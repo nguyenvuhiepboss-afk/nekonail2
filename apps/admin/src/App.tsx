@@ -290,23 +290,31 @@ export default function App({
         const { result } = await live.actions.addBill(draft);
         savedId = result.id;
         billCode = result.billCode;
-        for (const image of result.images) {
+        const pendingPhotos = result.images.flatMap((image) => {
           const blob = prepared.get(image.uploadKey);
-          if (!blob || image.state === 'ready') continue;
-          progress(`Đang tải ảnh ${image.sortOrder + 1}/${files.length}…`);
-          try {
-            await live.actions.upload(
-              result.id,
-              image.id,
-              blob,
-              image.uploadKey,
-            );
-          } catch (error) {
-            if (error instanceof ApiError && [401, 403].includes(error.status))
-              throw error;
-            retryPhotos.set(image.id, blob);
-          }
-        }
+          return blob && image.state !== 'ready' ? [{ image, blob }] : [];
+        });
+        let finished = 0;
+        if (pendingPhotos.length) progress(`Đang tải ảnh (0/${pendingPhotos.length})…`);
+        await Promise.all(
+          pendingPhotos.map(async ({ image, blob }) => {
+            try {
+              await live.actions.upload(
+                result.id,
+                image.id,
+                blob,
+                image.uploadKey,
+              );
+            } catch (error) {
+              if (error instanceof ApiError && [401, 403].includes(error.status))
+                throw error;
+              retryPhotos.set(image.id, blob);
+            } finally {
+              finished += 1;
+              progress(`Đang tải ảnh (${finished}/${pendingPhotos.length})…`);
+            }
+          }),
+        );
       } catch (error) {
         if (
           error instanceof ApiError &&

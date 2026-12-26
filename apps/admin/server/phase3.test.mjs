@@ -128,6 +128,7 @@ test('a storage metadata mismatch marks the reserved image failed and keeps the 
   const image = bill.data.images[0];
   const path = '/bills/' + bill.data.id;
   const photoPath = path + '/images/' + image.id;
+  images.put = async () => null;
   images.head = async () => ({
     billId: 'b1', imageId: image.id, mime: 'image/webp', size: photo.length, digest: 'unrelated',
   });
