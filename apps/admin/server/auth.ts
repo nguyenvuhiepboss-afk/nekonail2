@@ -187,7 +187,7 @@ export async function changePassword(
     WHERE user_id = ? AND password_hash = ? AND EXISTS (
       SELECT 1 FROM admin_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.user_id = admin_credentials.user_id AND s.token_digest = ? AND s.expires_at > ?
-        AND u.role = 'admin' AND u.is_active = 1
+        AND u.role IN ('admin', 'staff') AND u.is_active = 1 AND u.is_service_account = 0
     )
     RETURNING user_id
   `).bind(newHash, userId, credential.passwordHash, token, now).first();

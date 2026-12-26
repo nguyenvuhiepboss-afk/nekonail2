@@ -43,6 +43,7 @@ export const auditActions = {
   'bill.image.ready': { category: 'bill', label: 'Tải ảnh bill', fields: ['imageNumber', 'imageState'] },
   'user.create': { category: 'settings', label: 'Tạo tài khoản', fields: ['role', 'isActive'] },
   'user.update': { category: 'settings', label: 'Đổi quyền hoặc trạng thái tài khoản', fields: ['role', 'isActive'] },
+  'user.password.reset': { category: 'settings', label: 'Đặt lại mật khẩu nhân viên', fields: [] },
   'user.commission.create': { category: 'settings', label: 'Cập nhật hoa hồng', fields: ['rateBp', 'effectiveFrom'] },
   'store.update': { category: 'settings', label: 'Cập nhật cửa hàng', fields: ['name', 'address', 'openTime', 'closeTime'] },
 } as const satisfies Record<string, {

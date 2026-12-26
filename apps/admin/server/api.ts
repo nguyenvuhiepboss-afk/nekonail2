@@ -11,6 +11,7 @@ import type { Phase2Options } from './phase2.ts';
 
 export interface AdminRequestOptions extends Phase2Options {
   minPasswordLength?: number;
+  defaultStaffPassword?: string;
 }
 
 const loginAssets = new Set([
@@ -103,7 +104,6 @@ export async function handleAdminRequest(
     if (invalidOrigin) return error(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.');
 
     if (path === '/api/auth/password') {
-      if (isStaff) return error(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
       if (request.method !== 'POST') {
         return error(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', { Allow: 'POST' });
       }
@@ -131,7 +131,20 @@ export async function handleAdminRequest(
       }
       const response = await handlePhase2(request, path, db, repository, user.id, requestId, options, user.role);
       if (response) return response;
-      const phase3 = await handlePhase3(request, path, db, repository, user.id, requestId, options.now ?? (() => new Date()), user.role);
+      const phase3 = await handlePhase3(
+        request,
+        path,
+        db,
+        repository,
+        user.id,
+        requestId,
+        options.now ?? (() => new Date()),
+        user.role,
+        {
+          minPasswordLength: options.minPasswordLength,
+          defaultStaffPassword: options.defaultStaffPassword,
+        },
+      );
       if (phase3) return phase3;
     }
 
