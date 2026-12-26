@@ -4,7 +4,6 @@ import {
   commissionAt,
   displayDate,
   roles,
-  store,
   type Role,
   type User,
 } from './model';
@@ -15,20 +14,18 @@ import AuditHistory from './AuditHistory';
 import {
   ApiError,
   changeAdminPassword,
-  getStore,
   getUsers,
   normalizeAccountDraft,
   type AccountChange,
   type AccountDraft,
-  type StoreDetails,
 } from './adminApi';
 import type { AdminActions } from './useAdminActions';
 import { useFormAction } from './useFormAction';
 
 const permission = {
-  admin: 'Lịch hẹn, bill và duyệt bill, báo cáo, lương, khách hàng, cài đặt.',
+  admin: 'Lịch hẹn, bill và duyệt/hủy bill, báo cáo, lương, khách hàng, cài đặt.',
   staff:
-    'Quyền dự kiến: ghi và xem bill của mình, xem ảnh trong bill đó. Phạm vi xem lịch đang chờ chốt.',
+    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ; SĐT khách bị che (vd 093xxx8907); bill chỉ xem bill đã duyệt, chờ duyệt và đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); ẩn Cài đặt.',
 };
 
 const staffDialogTitles = {
@@ -108,16 +105,10 @@ export default function Settings({
       <Heading
         kicker="Thiết lập"
         title="Cài đặt"
-        subtitle="Cửa hàng, hoa hồng và tài khoản"
+        subtitle="Hoa hồng, tài khoản và phân quyền"
         id="title-settings"
         demo={!!demo}
       />
-      <div className="section-head"><h2>Cửa hàng</h2></div>
-      {session ? (
-        <Phase3Query load={getStore} session={session} missing={<StoreCard details={store} />}>
-          {(details) => <StoreCard details={details} />}
-        </Phase3Query>
-      ) : <StoreCard details={store} />}
       <AuditHistory session={session} />
       {session ? (
         <Phase3Query key={accountRevision} load={getUsers} session={session} missing={
@@ -266,24 +257,6 @@ function PasswordForm({ session }: { session: AdminReadSession }) {
         {action.busy ? 'Đang đổi mật khẩu…' : 'Lưu mật khẩu mới'}
       </button>
     </form>
-  );
-}
-
-function StoreCard({ details }: { details: StoreDetails }) {
-  const fields = [
-    ['Tên cửa hàng', details.name],
-    ['Giờ mở cửa', `${details.openTime} đến ${details.closeTime}`],
-    ['Địa chỉ', details.address],
-  ];
-  return (
-    <div className="card pad">
-      {fields.map(([label, value]) => (
-        <div className="setting-row" key={label}><div>
-          <strong>{label}</strong>
-          <small>{value}</small>
-        </div></div>
-      ))}
-    </div>
   );
 }
 
