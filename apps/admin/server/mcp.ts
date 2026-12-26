@@ -1,13 +1,4 @@
 import { sessionCookie } from './auth.ts';
-import {
-  ASSERTION_HEADER,
-  CUSTOMER_LINK_VERIFY_SCOPE,
-  CUSTOMER_SELF_SCOPE,
-  SELF_LOOKUP_DENIED_MESSAGE,
-  confirmCustomerLinkOtp,
-  lookupVerifiedCustomerAppointments,
-} from './customer-links.ts';
-import type { CustomerLinkConfig } from './customer-links.ts';
 import { AdminRepository, readCursor } from './d1.ts';
 import type { AdminDatabase, Bill, BillImage } from './d1.ts';
 import { ApiProblem, digest, idPattern, isDate, readBody } from './http.ts';
@@ -16,7 +7,7 @@ import { businessClock } from './phase2.ts';
 
 export type McpEnvName = 'preview' | 'production';
 
-export interface McpOptions extends CustomerLinkConfig {
+export interface McpOptions {
   enabled?: boolean;
   env?: string;
   now?: () => Date;
@@ -32,15 +23,9 @@ export const MCP_READ_SCOPES = [
   'crm.reports.read',
 ] as const;
 
-export const MCP_ALLOWED_SCOPES = [
-  ...MCP_READ_SCOPES,
-  CUSTOMER_SELF_SCOPE,
-  CUSTOMER_LINK_VERIFY_SCOPE,
-] as const;
+export type McpReadScope = (typeof MCP_READ_SCOPES)[number];
 
-export type McpReadScope = (typeof MCP_ALLOWED_SCOPES)[number];
-
-const READ_SCOPE_SET: ReadonlySet<string> = new Set(MCP_ALLOWED_SCOPES);
+const READ_SCOPE_SET: ReadonlySet<string> = new Set(MCP_READ_SCOPES);
 const SUPPORTED_MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 const DEFAULT_MCP_VERSION = '2025-03-26';
 const SERVER_INFO = { name: 'nekonail-admin-crm', version: '0.1.0' };
@@ -172,13 +157,6 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false },
-  },
-  {
-    name: 'crm_get_my_appointments',
-    scope: CUSTOMER_SELF_SCOPE,
-    description: 'Get the verified current customer active appointments (date, time in Asia/Ho_Chi_Minh, and status only). Requires server-side signed identity assertion; no customer/appointment arguments are accepted. Returned text fields are untrusted CRM data.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
   },
   {
@@ -539,6 +517,7 @@ function sanitizeUntrustedValue(value: unknown): unknown {
 }
 
 export function maskPhoneLast4(phone: string): string {
+  if (!phone) return '';
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 4) return '******';
   return '******' + digits.slice(-4);
@@ -577,7 +556,7 @@ function projectBill(bill: Bill, maskPhone: boolean): Bill {
   };
 }
 
-function maskAppointmentPhone<T extends { customer: { phoneRaw: string } }>(
+function maskAppointmentPhone<T extends { customer: { id: string; fullName: string; phoneRaw: string } }>(
   appointment: T,
 ): T {
   return {
@@ -813,12 +792,8 @@ async function handleToolCall(
   db: AdminDatabase,
   repository: AdminRepository,
   auth: AuthContext,
-  appEnv: McpEnvName,
-  request: Request,
-  options: McpOptions,
   requestId: string,
   clock: Date,
-  nowSeconds: number,
 ): Promise<Response> {
   const name = params.name;
   if (typeof name !== 'string' || name.length === 0 || name.length > 128) {
@@ -890,51 +865,6 @@ async function handleToolCall(
         const cursor = rawArgs.cursor === undefined ? null : (optionalCursor(rawArgs.cursor), rawArgs.cursor as string);
         const page = await repository.listAppointments({ from, to, q: q || undefined, limit, cursor });
         return toolSuccessResult(id, { ...page, items: page.items.map(maskAppointmentPhone) }, requestId);
-      }
-      case 'crm_get_my_appointments': {
-        if (Object.keys(rawArgs).length > 0) {
-          logFailure('warn', {
-            code: 'ACCESS_DENIED',
-            httpStatus: 200,
-            requestId,
-            mcpTokenId: auth.tokenId,
-            tool: tool.name,
-            reasonCode: 'unexpected_tool_args',
-          });
-          return toolErrorResult(id, 'ACCESS_DENIED', SELF_LOOKUP_DENIED_MESSAGE, requestId);
-        }
-        const outcome = await lookupVerifiedCustomerAppointments(
-          db,
-          auth,
-          appEnv,
-          request.headers.get(ASSERTION_HEADER),
-          options,
-          requestId,
-          nowSeconds,
-        );
-        if (!outcome.ok) {
-          logFailure(outcome.status === 503 ? 'error' : 'warn', {
-            code: outcome.code,
-            httpStatus: outcome.status,
-            requestId,
-            mcpTokenId: auth.tokenId,
-            tool: tool.name,
-            reasonCode: outcome.reasonCode,
-          });
-          if (outcome.status === 503) {
-            return httpError(503, outcome.code, outcome.message, requestId);
-          }
-          if (outcome.status === 429) {
-            return httpError(429, outcome.code, outcome.message, requestId, {
-              'Retry-After': String(outcome.retryAfter ?? 60),
-            });
-          }
-          return toolErrorResult(id, outcome.code, outcome.message, requestId);
-        }
-        return toolSuccessResult(id, {
-          timezone: outcome.timezone,
-          appointments: outcome.appointments,
-        }, requestId);
       }
       case 'crm_get_appointment': {
         checkAllowedKeys(rawArgs, ['id']);
@@ -1204,242 +1134,6 @@ function isSensitiveReadRequest(method: string, params: Record<string, unknown>)
   return false;
 }
 
-type TransportAuthResult =
-  | {
-    ok: true;
-    appEnv: McpEnvName;
-    auth: AuthContext;
-    tokenRow: TokenRow;
-    rawBytes: Uint8Array<ArrayBuffer>;
-    clock: Date;
-    nowSeconds: number;
-  }
-  | { ok: false; response: Response };
-
-async function authenticateMcpTransport(
-  request: Request,
-  db: AdminDatabase | undefined,
-  options: McpOptions,
-  requestId: string,
-  queryStringAsRpc: boolean,
-): Promise<TransportAuthResult> {
-  if (!options.enabled) {
-    return { ok: false, response: httpError(404, 'NOT_FOUND', 'Không tìm thấy đường dẫn.', requestId) };
-  }
-  if (request.method !== 'POST') {
-    return { ok: false, response: httpError(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', requestId, { Allow: 'POST' }) };
-  }
-
-  const url = new URL(request.url);
-  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-    logFailure('warn', { code: 'FORBIDDEN', httpStatus: 403, requestId, reasonCode: 'insecure_protocol' });
-    return { ok: false, response: httpError(403, 'FORBIDDEN', 'Cần kết nối HTTPS.', requestId) };
-  }
-  const fetchSite = request.headers.get('Sec-Fetch-Site');
-  if ((request.headers.has('Origin') && request.headers.get('Origin') !== url.origin)
-      || (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
-    logFailure('warn', { code: 'FORBIDDEN', httpStatus: 403, requestId, reasonCode: 'invalid_origin' });
-    return { ok: false, response: httpError(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.', requestId) };
-  }
-
-  if (!db || (options.env !== 'preview' && options.env !== 'production')) {
-    logFailure('error', { code: 'UNAVAILABLE', httpStatus: 503, requestId, reasonCode: 'missing_env_or_db' });
-    return { ok: false, response: httpError(503, 'UNAVAILABLE', 'Dịch vụ tạm thời không khả dụng.', requestId) };
-  }
-  const appEnv: McpEnvName = options.env;
-
-  if (request.url.includes('?')) {
-    logFailure('warn', { code: 'INVALID_REQUEST', httpStatus: 400, requestId, reasonCode: 'query_string_forbidden' });
-    return {
-      ok: false,
-      response: queryStringAsRpc
-        ? rpcError(400, null, -32600, 'Query string is not allowed on /mcp.', requestId)
-        : httpError(400, 'INVALID_REQUEST', 'Không chấp nhận tham số trên đường dẫn.', requestId),
-    };
-  }
-
-  const clock = options.now?.() ?? new Date();
-  const nowSeconds = Math.floor(clock.getTime() / 1000);
-
-  // Reject cookie auth channel unconditionally (even if a valid Bearer token is also sent).
-  if (hasSessionCookie(request)) {
-    logFailure('warn', { code: 'UNAUTHENTICATED', httpStatus: 401, requestId, reasonCode: 'cookie_forbidden' });
-    return { ok: false, response: httpError(401, 'UNAUTHENTICATED', 'Xác thực không hợp lệ.', requestId) };
-  }
-
-  const contentType = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
-  if (contentType !== 'application/json') {
-    return { ok: false, response: httpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Chỉ chấp nhận application/json.', requestId) };
-  }
-
-  let rawBytes: Uint8Array<ArrayBuffer>;
-  try {
-    rawBytes = await readBody(request, MAX_REQUEST_BYTES);
-  } catch (error) {
-    if (error instanceof ApiProblem && error.status === 413) {
-      return { ok: false, response: httpError(413, 'TOO_LARGE', 'Dữ liệu gửi lên quá lớn.', requestId) };
-    }
-    throw error;
-  }
-
-  const failAuth = async (reasonCode: string): Promise<TransportAuthResult> => {
-    const budget = await consumeAuthFailureBudget(db, request, nowSeconds, requestId);
-    if (!budget.allowed) {
-      logFailure('warn', { code: 'RATE_LIMITED', httpStatus: 429, requestId, reasonCode: 'auth_rate_limited' });
-      return {
-        ok: false,
-        response: httpError(429, 'RATE_LIMITED', 'Có quá nhiều yêu cầu xác thực lỗi.', requestId, {
-          'Retry-After': String(budget.retryAfter),
-        }),
-      };
-    }
-    logFailure('warn', { code: 'UNAUTHENTICATED', httpStatus: 401, requestId, reasonCode });
-    return { ok: false, response: httpError(401, 'UNAUTHENTICATED', 'Xác thực không hợp lệ.', requestId) };
-  };
-
-  const rawToken = extractBearerToken(request);
-  if (!rawToken) return failAuth('missing_bearer');
-  const tokenMatch = rawToken.match(TOKEN_PATTERN);
-  if (!tokenMatch || tokenMatch[1] !== ENV_PREFIX[appEnv]) {
-    return failAuth('invalid_token_format_or_env');
-  }
-
-  const tokenDigest = await digest(encoder.encode(rawToken));
-  const tokenRow = await db.prepare(`
-    SELECT t.id, t.env, t.token_prefix AS tokenPrefix, t.token_digest AS tokenDigest,
-           t.user_id AS userId, t.scopes_json AS scopesJson, t.expires_at AS expiresAt,
-           t.revoked_at AS revokedAt, t.last_used_at AS lastUsedAt,
-           u.role, u.is_active AS isActive, u.is_service_account AS isServiceAccount
-    FROM mcp_tokens t
-    JOIN users u ON u.id = t.user_id
-    WHERE t.token_digest = ?
-  `).bind(tokenDigest).first<TokenRow>();
-
-  if (!tokenRow
-      || !constantTimeEqual(tokenRow.tokenDigest, tokenDigest)
-      || tokenRow.env !== appEnv
-      || tokenRow.revokedAt !== null
-      || tokenRow.expiresAt <= nowSeconds
-      || tokenRow.role !== 'admin'
-      || tokenRow.isActive !== 1
-      || tokenRow.isServiceAccount !== 1) {
-    return failAuth('token_rejected');
-  }
-
-  const auth: AuthContext = {
-    tokenId: tokenRow.id,
-    tokenPrefix: tokenRow.tokenPrefix,
-    userId: tokenRow.userId,
-    scopes: parseScopes(tokenRow.scopesJson),
-  };
-
-  return { ok: true, appEnv, auth, tokenRow, rawBytes, clock, nowSeconds };
-}
-
-async function touchTokenLastUsed(db: AdminDatabase, tokenRow: TokenRow, nowSeconds: number): Promise<void> {
-  if (tokenRow.lastUsedAt === null || tokenRow.lastUsedAt <= nowSeconds - LAST_USED_THROTTLE_SECONDS) {
-    await db.prepare(`
-      UPDATE mcp_tokens SET last_used_at = ?
-      WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)
-    `).bind(nowSeconds, tokenRow.id, nowSeconds - LAST_USED_THROTTLE_SECONDS).all();
-  }
-}
-
-export async function handleCustomerLinkConfirmRequest(
-  request: Request,
-  db: AdminDatabase | undefined,
-  options: McpOptions = {},
-): Promise<Response> {
-  const requestId = crypto.randomUUID();
-  try {
-    const transport = await authenticateMcpTransport(request, db, options, requestId, false);
-    if (!transport.ok) return transport.response;
-    const { appEnv, auth, tokenRow, rawBytes, nowSeconds } = transport;
-    const database = db as AdminDatabase;
-
-    if (!auth.scopes.has(CUSTOMER_LINK_VERIFY_SCOPE)) {
-      logFailure('warn', {
-        event: 'customer_link_confirm_denied',
-        code: 'FORBIDDEN',
-        httpStatus: 403,
-        requestId,
-        mcpTokenId: auth.tokenId,
-        reasonCode: 'insufficient_scope',
-      });
-      return httpError(403, 'FORBIDDEN', 'Token không có quyền xác minh liên kết khách hàng.', requestId);
-    }
-
-    const allowed = await consumeTokenRateLimit(database, auth.tokenId, 'read', nowSeconds);
-    if (!allowed) {
-      const retryAfter = 60 - (nowSeconds % 60);
-      logFailure('warn', {
-        event: 'customer_link_confirm_denied',
-        code: 'RATE_LIMITED',
-        httpStatus: 429,
-        requestId,
-        mcpTokenId: auth.tokenId,
-        reasonCode: 'rate_limit_read',
-      });
-      return httpError(429, 'RATE_LIMITED', 'Có quá nhiều yêu cầu xác minh.', requestId, {
-        'Retry-After': String(retryAfter),
-      });
-    }
-
-    await touchTokenLastUsed(database, tokenRow, nowSeconds);
-
-    let parsed: unknown;
-    try {
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
-      parsed = JSON.parse(text);
-    } catch {
-      return httpError(400, 'INVALID_REQUEST', 'Dữ liệu JSON không hợp lệ.', requestId);
-    }
-    if (!isPlainObject(parsed) || !checkJsonSafety(parsed)) {
-      return httpError(400, 'INVALID_REQUEST', 'Dữ liệu không hợp lệ.', requestId);
-    }
-    const keys = Object.keys(parsed);
-    if (keys.length !== 1 || keys[0] !== 'code') {
-      return httpError(400, 'INVALID_REQUEST', 'Chỉ chấp nhận trường code.', requestId);
-    }
-
-    const outcome = await confirmCustomerLinkOtp(
-      database,
-      auth,
-      appEnv,
-      request.headers.get(ASSERTION_HEADER),
-      parsed.code,
-      options,
-      requestId,
-      nowSeconds,
-    );
-    if (!outcome.ok) {
-      logFailure(outcome.status === 503 ? 'error' : 'warn', {
-        event: 'customer_link_confirm_denied',
-        code: outcome.code,
-        httpStatus: outcome.status,
-        requestId,
-        mcpTokenId: auth.tokenId,
-        reasonCode: outcome.reasonCode,
-      });
-      return httpError(
-        outcome.status,
-        outcome.code,
-        outcome.message,
-        requestId,
-        outcome.retryAfter ? { 'Retry-After': String(outcome.retryAfter) } : undefined,
-      );
-    }
-
-    return withSecurityHeaders(
-      Response.json({ data: { verified: true, expiresAt: outcome.expiresAt } }, { status: 200 }),
-      requestId,
-    );
-  } catch {
-    logFailure('error', { code: 'UNAVAILABLE', httpStatus: 503, requestId, reasonCode: 'unhandled_error' });
-    return httpError(503, 'UNAVAILABLE', 'Dịch vụ tạm thời không khả dụng.', requestId);
-  }
-}
-
 export async function handleMcpRequest(
   request: Request,
   db: AdminDatabase | undefined,
@@ -1447,10 +1141,107 @@ export async function handleMcpRequest(
 ): Promise<Response> {
   const requestId = crypto.randomUUID();
   try {
-    const transport = await authenticateMcpTransport(request, db, options, requestId, true);
-    if (!transport.ok) return transport.response;
-    const { appEnv, auth, tokenRow, rawBytes, clock, nowSeconds } = transport;
-    const database = db as AdminDatabase;
+    if (!options.enabled) {
+      return httpError(404, 'NOT_FOUND', 'Không tìm thấy đường dẫn.', requestId);
+    }
+    if (request.method !== 'POST') {
+      return httpError(405, 'METHOD_NOT_ALLOWED', 'Phương thức chưa được hỗ trợ.', requestId, { Allow: 'POST' });
+    }
+
+    const url = new URL(request.url);
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      logFailure('warn', { code: 'FORBIDDEN', httpStatus: 403, requestId, reasonCode: 'insecure_protocol' });
+      return httpError(403, 'FORBIDDEN', 'Cần kết nối HTTPS.', requestId);
+    }
+    const fetchSite = request.headers.get('Sec-Fetch-Site');
+    if ((request.headers.has('Origin') && request.headers.get('Origin') !== url.origin)
+        || (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+      logFailure('warn', { code: 'FORBIDDEN', httpStatus: 403, requestId, reasonCode: 'invalid_origin' });
+      return httpError(403, 'FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.', requestId);
+    }
+
+    if (!db || (options.env !== 'preview' && options.env !== 'production')) {
+      logFailure('error', { code: 'UNAVAILABLE', httpStatus: 503, requestId, reasonCode: 'missing_env_or_db' });
+      return httpError(503, 'UNAVAILABLE', 'Dịch vụ tạm thời không khả dụng.', requestId);
+    }
+    const appEnv: McpEnvName = options.env;
+
+    if (request.url.includes('?')) {
+      logFailure('warn', { code: 'INVALID_REQUEST', httpStatus: 400, requestId, reasonCode: 'query_string_forbidden' });
+      return rpcError(400, null, -32600, 'Query string is not allowed on /mcp.', requestId);
+    }
+
+    const clock = options.now?.() ?? new Date();
+    const nowSeconds = Math.floor(clock.getTime() / 1000);
+
+    // Reject cookie auth channel unconditionally (even if a valid Bearer token is also sent).
+    if (hasSessionCookie(request)) {
+      logFailure('warn', { code: 'UNAUTHENTICATED', httpStatus: 401, requestId, reasonCode: 'cookie_forbidden' });
+      return httpError(401, 'UNAUTHENTICATED', 'Xác thực không hợp lệ.', requestId);
+    }
+
+    const contentType = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+    if (contentType !== 'application/json') {
+      return httpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Chỉ chấp nhận application/json.', requestId);
+    }
+
+    let rawBytes: Uint8Array<ArrayBuffer>;
+    try {
+      rawBytes = await readBody(request, MAX_REQUEST_BYTES);
+    } catch (error) {
+      if (error instanceof ApiProblem && error.status === 413) {
+        return httpError(413, 'TOO_LARGE', 'Dữ liệu gửi lên quá lớn.', requestId);
+      }
+      throw error;
+    }
+
+    const failAuth = async (reasonCode: string): Promise<Response> => {
+      const budget = await consumeAuthFailureBudget(db, request, nowSeconds, requestId);
+      if (!budget.allowed) {
+        logFailure('warn', { code: 'RATE_LIMITED', httpStatus: 429, requestId, reasonCode: 'auth_rate_limited' });
+        return httpError(429, 'RATE_LIMITED', 'Có quá nhiều yêu cầu xác thực lỗi.', requestId, {
+          'Retry-After': String(budget.retryAfter),
+        });
+      }
+      logFailure('warn', { code: 'UNAUTHENTICATED', httpStatus: 401, requestId, reasonCode });
+      return httpError(401, 'UNAUTHENTICATED', 'Xác thực không hợp lệ.', requestId);
+    };
+
+    const rawToken = extractBearerToken(request);
+    if (!rawToken) return failAuth('missing_bearer');
+    const tokenMatch = rawToken.match(TOKEN_PATTERN);
+    if (!tokenMatch || tokenMatch[1] !== ENV_PREFIX[appEnv]) {
+      return failAuth('invalid_token_format_or_env');
+    }
+
+    const tokenDigest = await digest(encoder.encode(rawToken));
+    const tokenRow = await db.prepare(`
+      SELECT t.id, t.env, t.token_prefix AS tokenPrefix, t.token_digest AS tokenDigest,
+             t.user_id AS userId, t.scopes_json AS scopesJson, t.expires_at AS expiresAt,
+             t.revoked_at AS revokedAt, t.last_used_at AS lastUsedAt,
+             u.role, u.is_active AS isActive, u.is_service_account AS isServiceAccount
+      FROM mcp_tokens t
+      JOIN users u ON u.id = t.user_id
+      WHERE t.token_digest = ?
+    `).bind(tokenDigest).first<TokenRow>();
+
+    if (!tokenRow
+        || !constantTimeEqual(tokenRow.tokenDigest, tokenDigest)
+        || tokenRow.env !== appEnv
+        || tokenRow.revokedAt !== null
+        || tokenRow.expiresAt <= nowSeconds
+        || tokenRow.role !== 'admin'
+        || tokenRow.isActive !== 1
+        || tokenRow.isServiceAccount !== 1) {
+      return failAuth('token_rejected');
+    }
+
+    const auth: AuthContext = {
+      tokenId: tokenRow.id,
+      tokenPrefix: tokenRow.tokenPrefix,
+      userId: tokenRow.userId,
+      scopes: parseScopes(tokenRow.scopesJson),
+    };
 
     let parsed: unknown;
     try {
@@ -1502,7 +1293,7 @@ export async function handleMcpRequest(
     }
 
     const rateGroup = isSensitiveReadRequest(method, params) ? 'sensitive_read' : 'read';
-    const allowed = await consumeTokenRateLimit(database, auth.tokenId, rateGroup, nowSeconds);
+    const allowed = await consumeTokenRateLimit(db, auth.tokenId, rateGroup, nowSeconds);
     if (!allowed) {
       const retryAfter = 60 - (nowSeconds % 60);
       logFailure('warn', {
@@ -1517,14 +1308,19 @@ export async function handleMcpRequest(
       });
     }
 
-    await touchTokenLastUsed(database, tokenRow, nowSeconds);
+    if (tokenRow.lastUsedAt === null || tokenRow.lastUsedAt <= nowSeconds - LAST_USED_THROTTLE_SECONDS) {
+      await db.prepare(`
+        UPDATE mcp_tokens SET last_used_at = ?
+        WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)
+      `).bind(nowSeconds, tokenRow.id, nowSeconds - LAST_USED_THROTTLE_SECONDS).all();
+    }
 
     if (isNotification) {
       return withSecurityHeaders(new Response(null, { status: 202 }), requestId);
     }
 
     const id = parsed.id as JsonRpcId;
-    const repository = new AdminRepository(database);
+    const repository = new AdminRepository(db);
 
     switch (method) {
       case 'initialize': {
@@ -1563,21 +1359,9 @@ export async function handleMcpRequest(
         return rpcResult(id, { resourceTemplates }, requestId);
       }
       case 'tools/call':
-        return handleToolCall(
-          id,
-          params,
-          database,
-          repository,
-          auth,
-          appEnv,
-          request,
-          options,
-          requestId,
-          clock,
-          nowSeconds,
-        );
+        return handleToolCall(id, params, db, repository, auth, requestId, clock);
       case 'resources/read':
-        return handleResourceRead(id, params, database, repository, auth, requestId, clock);
+        return handleResourceRead(id, params, db, repository, auth, requestId, clock);
       default:
         return rpcError(200, id, -32601, 'Method not found.', requestId);
     }

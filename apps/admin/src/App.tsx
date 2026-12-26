@@ -26,7 +26,7 @@ import {
   type CustomerSummary,
   type User,
 } from './model';
-import Reports, { customerReportPath, CustomerHistory, reportsPath } from './Reports';
+import Reports, { CustomerHistory } from './Reports';
 import Settings, { CreateAccount } from './Settings';
 import { Dialog } from './ui';
 import type { Demo } from './useDemo';
@@ -42,8 +42,6 @@ const pages = [
   { id: 'settings', label: 'Cài đặt', icon: 'settings' },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 type Page = (typeof pages)[number]['id'];
-const settingsPath = '/settings';
-
 type Overlay =
   | { type: 'edit' | 'cancel' | 'createBill'; appointment: AppointmentRow }
   | { type: 'customer'; customer: CustomerSummary }
@@ -112,6 +110,7 @@ export default function App({
   demo,
   session,
   live,
+  workspaceReady = true,
   refreshState,
   retryRefresh,
 }: {
@@ -119,17 +118,14 @@ export default function App({
   demo?: Demo;
   session?: Session;
   live?: { actions: AdminActions; staff: StaffMember[] };
+  workspaceReady?: boolean;
   refreshState?: 'loading' | 'failed';
   retryRefresh?: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const today = data.today?.date ?? localDay(now);
-  const [page, setPage] = useState<Page>(() => {
-    const { pathname } = window.location;
-    if (pathname === settingsPath || pathname.startsWith(`${settingsPath}/`)) return 'settings';
-    if ([reportsPath, customerReportPath].includes(pathname)) return 'reports';
-    return 'home';
-  });
+  const [page, setPage] = useState<Page>('home');
+  const waitingForPage = !workspaceReady && (page === 'bills' || page === 'reports');
   const [accountRevision, setAccountRevision] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>();
   const [extraDays, setExtraDays] = useState<string[]>([]);
@@ -159,10 +155,6 @@ export default function App({
   const toastTimer = useRef<number | undefined>(undefined);
   const previousPage = useRef(page);
   const fallbackFocus = useRef(false);
-  const staffSession = session?.user.role === 'staff' ? session : undefined;
-  const staffLogout = staffSession && (
-    <button className="secondary" type="button" onClick={staffSession.logout}>Đăng xuất</button>
-  );
   const staff =
     live?.staff ??
     demo?.users.filter((user) => user.role === 'staff' && user.isActive) ??
@@ -188,29 +180,19 @@ export default function App({
     };
   }, []);
   useLayoutEffect(() => {
-    const { pathname, search, hash } = window.location;
-    if (page === 'settings' && (pathname !== settingsPath || search || hash)) {
-      window.history.replaceState(window.history.state, '', settingsPath);
-    }
-    if (previousPage.current !== page) {
-      if ((previousPage.current === 'settings' && pathname === settingsPath)
-          || (page !== 'settings' && previousPage.current === 'reports'
-            && [reportsPath, customerReportPath].includes(pathname))) {
-        window.history.replaceState(window.history.state, '', '/');
-      }
-      if (page !== 'calendar') {
-        window.scrollTo({ top: 0, behavior: 'instant' });
+    if (previousPage.current !== page && !waitingForPage) {
+      if (page !== 'calendar') window.scrollTo({ top: 0, behavior: 'instant' });
+      if (page !== 'calendar' || !calendarJump.focus)
         document
           .getElementById(`title-${page}`)
           ?.focus({ preventScroll: true });
-      }
       previousPage.current = page;
     }
     if (!overlay && fallbackFocus.current) {
       document.getElementById(`title-${page}`)?.focus({ preventScroll: true });
       fallbackFocus.current = false;
     }
-  }, [page, overlay]);
+  }, [page, calendarJump.focus, overlay, waitingForPage]);
 
   function notify(message: string) {
     setToast(message);
@@ -366,7 +348,7 @@ export default function App({
   function renderOverlay() {
     if (!overlay) return null;
     if (overlay.type === 'account') {
-      if (staffSession || (!demo && !live)) return null;
+      if (!demo && !live) return null;
       return (
         <Dialog title="Tạo tài khoản" onClose={close}>
           <CreateAccount
@@ -376,10 +358,12 @@ export default function App({
                 await live.actions.addAccount(body);
                 setAccountRevision((revision) => revision + 1);
               } else {
-                demo?.addUser(body);
+                const failure = demo?.addUser(body);
+                if (failure) return failure;
               }
               close();
               notify(demo ? 'Đã tạo tài khoản trong bản mẫu.' : 'Đã cấp quyền nội bộ cho tài khoản.');
+              return undefined;
             }}
           />
         </Dialog>
@@ -452,7 +436,7 @@ export default function App({
     const name = appointment.customer.fullName;
     if (overlay.type === 'edit')
       return (
-        <Dialog title="Đổi lịch" onClose={close} edit>
+        <Dialog title={`Đổi lịch · ${name}`} onClose={close} edit>
           <EditAppointment
             appointment={appointment}
             demo={!!demo}
@@ -469,7 +453,7 @@ export default function App({
               goCalendar({ day: change.appointmentDate });
               notify(
                 demo
-                  ? 'Đã đổi lịch và cập nhật tiền cọc mẫu.'
+                  ? 'Đã cập nhật lịch mẫu.'
                   : 'Đã cập nhật lịch hẹn.',
               );
             }}
@@ -508,7 +492,7 @@ export default function App({
         </Dialog>
       );
     return (
-      <Dialog title="Ghi bill" onClose={close}>
+      <Dialog title={`Ghi bill · ${name}`} onClose={close}>
         <CreateBill
           appointment={appointment}
           today={today}
@@ -528,7 +512,7 @@ export default function App({
           <Brand desktop />
           <Nav current={page} desktop navigate={navigate} />
           <div className="sidebar-foot">
-            {staffLogout ?? (demo ? (
+            {demo ? (
               <>
                 Bản mẫu giao diện
                 <br />
@@ -538,33 +522,37 @@ export default function App({
               'Quản trị cửa hàng'
             ) : (
               'Chế độ xem đợt 1'
-            ))}
+            )}
           </div>
         </aside>
         <main className="main">
           <div className="topline">
             <Brand />
-            {staffLogout ?? (
-              <span
-                className="avatar"
-                role="img"
-                aria-label={
-                  session
-                    ? `Tài khoản Quản trị: ${session.user.fullName}`
-                    : 'Tài khoản quản lý mẫu'
-                }
-              >
-                N
-              </span>
-            )}
+            <span
+              className="avatar"
+              role="img"
+              aria-label={
+                session
+                  ? `Tài khoản Quản trị: ${session.user.fullName}`
+                  : 'Tài khoản quản lý mẫu'
+              }
+            >
+              N
+            </span>
           </div>
           {refreshState && (
             <div className="selection-note">
               {refreshState === 'loading' ? (
-                <span role="status">Đang tải lại dữ liệu…</span>
+                <span role="status">
+                  {workspaceReady ? 'Đang tải lại dữ liệu…' : 'Đang tải thêm lịch và bill…'}
+                </span>
               ) : (
                 <>
-                  <p role="alert">Chưa cập nhật được danh sách. Số liệu đang hiển thị có thể đã cũ.</p>
+                  <p role="alert">
+                    {workspaceReady
+                      ? 'Chưa cập nhật được danh sách. Số liệu đang hiển thị có thể đã cũ.'
+                      : 'Chưa tải đủ lịch và bill.'}
+                  </p>
                   <button className="secondary" type="button" onClick={retryRefresh}>
                     Tải lại dữ liệu
                   </button>
@@ -579,14 +567,14 @@ export default function App({
               appointments={data.appointments}
               bills={data.bills}
               summary={data.today?.date === today ? data.today : undefined}
-              personalRevenue={!!staffSession}
+              workspaceReady={workspaceReady}
               demo={!!demo}
               showCalendar={() => goCalendar()}
               addAppointment={
                 writable ? () => goCalendar({ focus: true }) : undefined
               }
               chooseBill={
-                writable ? () => goCalendar({ choose: true }) : undefined
+                writable && workspaceReady ? () => goCalendar({ choose: true }) : undefined
               }
               showPending={showPending}
             />
@@ -599,7 +587,6 @@ export default function App({
               jump={calendarJump}
               choosingBill={choosingBill}
               demo={!!demo}
-              allowPhoneSearch={session?.user.role !== 'staff'}
               editing={
                 writable
                   ? {
@@ -619,22 +606,20 @@ export default function App({
               bill={fromAppointment}
             />
           )}
-          {page === 'bills' && (
+          {page === 'bills' && workspaceReady && (
             <Bills
               rows={visibleBills}
               filters={filters}
               setFilters={setFilters}
               users={billUsers}
-              staffSession={staffSession}
               demo={!!demo}
               onCreate={
                 writable ? () => goCalendar({ choose: true }) : undefined
               }
-              open={(bill) =>
+              open={(id) =>
                 setOverlay({
                   type: 'bill',
-                  id: bill.id,
-                  billCode: bill.billCode,
+                  id,
                   queue: visibleBills
                     .filter((bill) => bill.status === 'pending')
                     .map((bill) => bill.id),
@@ -642,7 +627,7 @@ export default function App({
               }
             />
           )}
-          {page === 'reports' && (
+          {page === 'reports' && workspaceReady && (
             <Reports
               data={data}
               demo={demo}

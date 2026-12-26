@@ -1,0 +1,132 @@
+name: Deploy Neko Nail Admin Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Gõ chính xác DEPLOY_PRODUCTION để xác nhận đẩy lên bản chính'
+        required: true
+        type: string
+      commit_sha:
+        description: 'Commit SHA trên main đã test Preview (để trống = HEAD của main)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nekonail-admin-production
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: be09132a60d74294677265efd21b39ca
+
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Verify confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "DEPLOY_PRODUCTION" ]; then
+            echo "Confirmation input must be exactly DEPLOY_PRODUCTION"
+            exit 1
+          fi
+
+      - name: Checkout main history
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select target commit on main
+        id: target
+        run: |
+          TARGET_SHA="${{ inputs.commit_sha }}"
+          if [ -z "$TARGET_SHA" ]; then
+            TARGET_SHA="$(git rev-parse HEAD)"
+          else
+            git merge-base --is-ancestor "$TARGET_SHA" HEAD
+            git checkout --detach "$TARGET_SHA"
+          fi
+          echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "Deploying commit: $TARGET_SHA"
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin/package-lock.json
+
+      - name: Build and test Admin
+        working-directory: apps/admin
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Record D1 Production Time Travel bookmark
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Add NEKO_ADMIN_CLOUDFLARE_TOKEN to GitHub Actions secrets}"
+          cat > "$RUNNER_TEMP/wrangler-production.json" <<'EOF'
+          {
+            "name": "nekonail-admin",
+            "compatibility_date": "2026-12-19",
+            "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+            "d1_databases": [
+              {
+                "binding": "DB",
+                "database_name": "nekonail-admin-production",
+                "database_id": "2e839de3-4b39-4299-a903-0d0a8e396872",
+                "migrations_dir": "${{ github.workspace }}/apps/admin/migrations"
+              }
+            ]
+          }
+          EOF
+          echo "### D1 Production Bookmark (before migrations)" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4.176.0 d1 time-travel info nekonail-admin-production \
+            --config "$RUNNER_TEMP/wrangler-production.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply D1 Production migrations
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+          CI: "true"
+        run: |
+          npx --yes wrangler@4.176.0 d1 migrations apply nekonail-admin-production \
+            --remote \
+            --config "$RUNNER_TEMP/wrangler-production.json"
+
+      - name: Deploy Admin Production to Cloudflare Pages
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          TARGET_SHA="${{ steps.target.outputs.sha }}"
+          npx --yes wrangler@4.176.0 pages deploy dist \
+            --project-name=nekonail-admin \
+            --branch=main \
+            --commit-hash="$TARGET_SHA" \
+            --commit-message="Deploy Admin Production ($TARGET_SHA)" | tee deploy.log
+          echo "### Admin Production Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`$TARGET_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Production URL: https://admin.nekonail.vn" >> "$GITHUB_STEP_SUMMARY"
+          grep -Eo 'https://[a-z0-9-]+\.nekonail-admin\.pages\.dev' deploy.log | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Smoke check Production
+        run: |
+          ROOT_CODE=$(curl -sS -o /dev/null -w '%{http_code}' https://admin.nekonail.vn/)
+          LOGIN_CODE=$(curl -sS -o /dev/null -w '%{http_code}' https://admin.nekonail.vn/login)
+          echo "Production / -> $ROOT_CODE, /login -> $LOGIN_CODE"
+          test "$ROOT_CODE" = "303"
+          test "$LOGIN_CODE" = "200"

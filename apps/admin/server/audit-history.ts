@@ -33,9 +33,12 @@ export async function listAuditHistory(
   const rows = await db.prepare(`
     SELECT log.id, log.action, log.created_at AS createdAt, log.entity_id AS entityId,
       log.change_summary AS summary, actor.full_name AS actorName,
-      coalesce(bill.bill_code, account.full_name, staff.full_name) AS entityLabel
+      coalesce(appointment.customer_name, bill.bill_code, account.full_name, staff.full_name) AS entityLabel,
+      customer.phone_normalized AS customerPhone
     FROM audit_log log
     JOIN users actor ON actor.id = log.actor_id
+    LEFT JOIN appointments appointment ON log.entity_type = 'appointment' AND appointment.id = log.entity_id
+    LEFT JOIN customers customer ON customer.id = appointment.customer_id
     LEFT JOIN bill_images image ON log.entity_type = 'bill_image' AND image.id = log.entity_id
     LEFT JOIN bills bill ON bill.id = CASE log.entity_type WHEN 'bill' THEN log.entity_id ELSE image.bill_id END
     LEFT JOIN users account ON log.entity_type = 'user' AND account.id = log.entity_id

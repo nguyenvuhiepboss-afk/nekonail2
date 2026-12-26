@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import {
   appointmentOrder,
   billDate,
@@ -14,7 +14,6 @@ import {
   type AppointmentRow,
   type BillRow,
   type CustomerSummary,
-  type User,
 } from './model';
 import {
   getCustomers,
@@ -32,18 +31,11 @@ import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import type { Demo } from './useDemo';
 import { Empty, Field, Heading, Metric, SearchBox, Status } from './ui';
 
-export const reportsPath = '/reports';
-export const customerReportPath = `${reportsPath}/customers`;
-
-const staffTabs = [
+const tabs = [
   { id: 'sales', label: 'Doanh số' },
   { id: 'payroll', label: 'Lương nhân viên' },
-] as const;
-const allTabs = [
-  ...staffTabs,
   { id: 'customers', label: 'Khách hàng' },
 ] as const;
-type ReportTab = (typeof allTabs)[number]['id'];
 
 export default function Reports({
   data,
@@ -56,22 +48,9 @@ export default function Reports({
   demo?: Demo;
   today: string;
   openCustomer: (customer: CustomerSummary) => void;
-  session?: AdminReadSession & { user: Pick<User, 'role'> };
+  session?: AdminReadSession;
 }) {
-  const isStaff = session?.user.role === 'staff';
-  const tabs = isStaff ? staffTabs : allTabs;
-  const [selectedTab, setTab] = useState<ReportTab>(() =>
-    window.location.pathname === customerReportPath && !isStaff ? 'customers' : 'sales',
-  );
-  const tab = isStaff && selectedTab === 'customers' ? 'sales' : selectedTab;
-  useEffect(() => {
-    const pathname = window.location.pathname;
-    if (tab === 'customers' && pathname !== customerReportPath) {
-      window.history.replaceState(window.history.state, '', customerReportPath);
-    } else if (tab !== 'customers' && pathname === customerReportPath) {
-      window.history.replaceState(window.history.state, '', reportsPath);
-    }
-  }, [tab]);
+  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('sales');
   const [period, setPeriod] = useState<'day' | 'month'>('day');
   const [day, setDay] = useState(today);
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -195,7 +174,6 @@ export default function Reports({
                 approved={approved}
                 period={period}
                 caption={caption}
-                isStaff={isStaff}
               />
             ) : (
               <PayrollReport
@@ -214,14 +192,13 @@ export default function Reports({
 }
 
 function SalesReport({
-  session, range, approved, period, caption, isStaff,
+  session, range, approved, period, caption,
 }: {
   session?: AdminReadSession;
   range: PeriodRange;
   approved: BillRow[];
   period: 'day' | 'month';
   caption: string;
-  isStaff: boolean;
 }) {
   const [from, to] = range;
   const load = useCallback((signal: AbortSignal) => getRevenue([from, to], signal), [from, to]);
@@ -239,11 +216,8 @@ function SalesReport({
     }} />;
   };
   if (!session) return local();
-  const missing = isStaff
-    ? <Empty>Báo cáo doanh số chưa khả dụng trong môi trường này.</Empty>
-    : local();
   return (
-    <Phase3Query load={load} session={session} missing={missing}>
+    <Phase3Query load={load} session={session} missing={local()}>
       {(revenue) => <Sales revenue={revenue} period={period} caption={caption} />}
     </Phase3Query>
   );
@@ -537,6 +511,7 @@ function AppointmentHistory({ row }: { row: AppointmentRow }) {
         <strong>
           {displayDate(row.appointmentDate)} · {row.appointmentTime}
         </strong>
+        <small>{row.customer.fullName}</small>
         <small>
           {row.staffName && `${row.staffName} làm · `}Cọc{' '}
           {money(row.depositVnd)}
@@ -554,6 +529,7 @@ function BillHistory({ row }: { row: BillRow }) {
     <div className="history-row">
       <div>
         <strong>{billDate(row)}</strong>
+        <small>{row.customer.fullName}</small>
         <small>{row.staffName} làm</small>
         <small>
           {row.billCode} · {payments[row.paymentMethod]}

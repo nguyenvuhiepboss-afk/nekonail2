@@ -24,10 +24,12 @@ export function useAdminActions({
   signal,
   refresh,
   revoke,
+  showSavedAppointment,
 }: {
   signal: AbortSignal;
   refresh: () => Promise<WorkspaceData | undefined>;
   revoke: (error: ApiError) => void;
+  showSavedAppointment: (row: AppointmentRow) => void;
 }) {
   const attempts = useRef(new Map<string, { body: string; key: string }>());
 
@@ -35,6 +37,7 @@ export function useAdminActions({
     operation: string,
     body: object,
     send: (key: string) => Promise<T>,
+    showSaved?: (result: T) => void,
   ) {
     const payload = JSON.stringify(body);
     const previous = attempts.current.get(operation);
@@ -47,6 +50,14 @@ export function useAdminActions({
       const result = await send(attempt.key);
       if (attempts.current.get(operation) === attempt)
         attempts.current.delete(operation);
+      if (showSaved) {
+        signal.throwIfAborted();
+        showSaved(result);
+        void refresh().catch(() => {
+          // Already handled by the workspace, including an expired session.
+        });
+        return { result, data: undefined };
+      }
       return { result, data: await refresh() };
     } catch (error) {
       if (error instanceof ApiError) {
@@ -72,9 +83,12 @@ export function useAdminActions({
     changeCommission(id: string, body: CommissionDraft) {
       return write(`set-commission:${id}`, body, (key) => saveCommission(id, body, key, signal));
     },
-    addAppointment(draft: AppointmentDraft) {
-      return write('create-appointment', draft, (key) =>
-        saveAppointment(draft, key, signal),
+    addAppointment(draft: AppointmentDraft & { customerId?: string }) {
+      return write(
+        'create-appointment',
+        draft,
+        (key) => saveAppointment(draft, key, signal),
+        showSavedAppointment,
       );
     },
     editAppointment(

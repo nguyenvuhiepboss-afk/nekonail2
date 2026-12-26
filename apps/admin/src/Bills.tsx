@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
-import { PhotoError, preparePhoto, validatePhoto } from './billPhoto';
-import { getBillsPage, type StaffMember } from './adminApi';
+import { useRef, useState } from 'react';
+import { preparePhoto, validatePhoto } from './billPhoto';
+import type { StaffMember } from './adminApi';
 import { Icon } from './Icons';
 import {
   billDate,
@@ -17,7 +17,6 @@ import {
   type Payment,
   type Period,
 } from './model';
-import { Phase3Query, type AdminReadSession } from './Phase3Query';
 import {
   amountOf,
   Empty,
@@ -69,7 +68,6 @@ export default function Bills({
   setFilters,
   rows,
   users,
-  staffSession,
   demo,
   onCreate,
   open,
@@ -78,10 +76,9 @@ export default function Bills({
   setFilters: (filters: BillFilters) => void;
   rows: BillRow[];
   users: ReadonlyMap<string, string>;
-  staffSession?: AdminReadSession;
   demo: boolean;
   onCreate?: () => void;
-  open: (bill: BillRow) => void;
+  open: (id: string) => void;
 }) {
   const range = filterRange(filters);
   const { period, status, staffId } = filters;
@@ -93,7 +90,7 @@ export default function Bills({
     >
       <Heading
         kicker="Giao dịch"
-        title={staffSession ? 'Bill của tôi' : 'Bill khách hàng'}
+        title="Bill khách hàng"
         subtitle="Số tiền và trạng thái duyệt"
         id="title-bills"
         demo={demo}
@@ -104,12 +101,15 @@ export default function Bills({
           Ghi bill mới
         </button>
       )}
-      {!staffSession && (
-        <BillSummary
-          totalVnd={rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0)}
-          count={rows.length}
-        />
-      )}
+      <div className="card pad bill-summary">
+        <small>Tổng bill đang xem</small>
+        <div className="row" aria-live="polite">
+          <strong>
+            {money(rows.reduce((sum, bill) => sum + bill.totalAmountVnd, 0))}
+          </strong>
+          <span className="pill">{rows.length} bill</span>
+        </div>
+      </div>
       <div className="card pad bill-filter-card">
         <div className="bill-period-card">
           <div
@@ -130,25 +130,21 @@ export default function Bills({
             ))}
           </div>
           {period !== 'all' && (
-            <Field
-              label={
-                period === 'week'
-                  ? 'Chọn một ngày trong tuần'
-                  : period === 'month'
-                    ? 'Chọn tháng'
-                    : 'Chọn ngày'
-              }
-            >
+            <label id="bill-period-label" htmlFor="bill-period-value">
+              {period === 'week'
+                ? 'Chọn một ngày trong tuần'
+                : period === 'month'
+                  ? 'Chọn tháng'
+                  : 'Chọn ngày'}
               <input
                 id="bill-period-value"
                 type={period === 'month' ? 'month' : 'date'}
                 value={filters[period]}
-                aria-describedby={period === 'week' && range ? 'bill-period-caption' : undefined}
                 onChange={(event) =>
                   setFilters({ ...filters, [period]: event.target.value })
                 }
               />
-            </Field>
+            </label>
           )}
           {period === 'all' && <small id="bill-period-caption">Mọi ngày</small>}
           {period === 'week' && range && (
@@ -175,139 +171,54 @@ export default function Bills({
             </button>
           ))}
         </div>
-        {!staffSession && (
-          <div className="bill-staff-filter">
-            <Field label="Nhân viên làm">
-              <select
-                value={staffId}
-                onChange={(event) =>
-                  setFilters({ ...filters, staffId: event.target.value })
-                }
-              >
-                <option value="">Tất cả nhân viên</option>
-                {[...users].map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        )}
+        <label className="bill-staff-filter">
+          Nhân viên làm
+          <select
+            value={staffId}
+            onChange={(event) =>
+              setFilters({ ...filters, staffId: event.target.value })
+            }
+          >
+            <option value="">Tất cả nhân viên</option>
+            {[...users].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      {!staffSession ? (
-        <BillList rows={rows} open={open} />
-      ) : range || period === 'all' ? (
-        <StaffBillResults
-          key={JSON.stringify([range, status])}
-          from={range?.[0]}
-          to={range?.[1]}
-          status={status}
-          session={staffSession}
-          open={open}
-        />
-      ) : (
-        <Empty>{period === 'month' ? 'Chọn tháng để xem bill.' : 'Chọn ngày để xem bill.'}</Empty>
-      )}
+      <div className="list">
+        {rows.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            className="card bill-card"
+            onClick={() => open(row.id)}
+          >
+            <span className="bill-top">
+              <span className="row-label">
+                <strong>
+                  {row.billCode} · {row.customer.fullName}
+                </strong>
+                <small>{billDate(row)}</small>
+                <small className="bill-staff-name">
+                  Nhân viên: {row.staffName}
+                </small>
+              </span>
+              <strong className="amount">{money(row.totalAmountVnd)}</strong>
+            </span>
+            <span className="bill-foot">
+              <span>
+                {payments[row.paymentMethod]} · {row.images.length} ảnh
+              </span>
+              <Status status={row.status} />
+            </span>
+          </button>
+        ))}
+        {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
+      </div>
     </section>
-  );
-}
-
-function BillSummary({ count, totalVnd }: { count: number; totalVnd: number }) {
-  return (
-    <div className="card pad bill-summary">
-      <small>Tổng bill đang xem</small>
-      <div className="row" aria-live="polite">
-        <strong>{money(totalVnd)}</strong>
-        <span className="pill">{count} bill</span>
-      </div>
-    </div>
-  );
-}
-
-function BillList({ rows, open }: { rows: BillRow[]; open: (bill: BillRow) => void }) {
-  return (
-    <div className="list">
-      {rows.map((row) => (
-        <button
-          key={row.id}
-          type="button"
-          className="card bill-card"
-          onClick={() => open(row)}
-        >
-          <span className="bill-top">
-            <span className="row-label">
-              <strong>
-                {row.billCode} · {row.customer.fullName}
-              </strong>
-              <small>{billDate(row)}</small>
-              <small className="bill-staff-name">
-                Nhân viên: {row.staffName}
-              </small>
-            </span>
-            <strong className="amount">{money(row.totalAmountVnd)}</strong>
-          </span>
-          <span className="bill-foot">
-            <span>
-              {payments[row.paymentMethod]} · {row.images.length} ảnh
-            </span>
-            <Status status={row.status} />
-          </span>
-        </button>
-      ))}
-      {!rows.length && <Empty>Không có bill trong nhóm này</Empty>}
-    </div>
-  );
-}
-
-function StaffBillResults({
-  from, to, status, session, open,
-}: {
-  from?: string;
-  to?: string;
-  status: BillFilters['status'];
-  session: AdminReadSession;
-  open: (bill: BillRow) => void;
-}) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const results = useRef<HTMLDivElement>(null);
-  const cursor = cursors.at(-1);
-  const load = useCallback(
-    (signal: AbortSignal) => getBillsPage({ from, to, status, cursor }, signal),
-    [from, to, status, cursor],
-  );
-
-  function changePage(next: string[]) {
-    results.current?.focus();
-    setCursors(next);
-  }
-
-  return (
-    <div ref={results} tabIndex={-1} role="region" aria-label="Kết quả lọc bill">
-      <Phase3Query load={load} session={session}>
-        {({ items, nextCursor, count, totalVnd }) => (
-          <>
-            <BillSummary count={count} totalVnd={totalVnd} />
-            <BillList rows={items} open={open} />
-            {(cursor || nextCursor) && (
-              <nav className="bill-review-nav" aria-label="Phân trang bill">
-                <button className="secondary" type="button" disabled={!cursor}
-                  onClick={() => changePage(cursors.slice(0, -1))}>
-                  Trang trước
-                </button>
-                <span>Trang {cursors.length + 1}</span>
-                <button className="secondary" type="button" disabled={!nextCursor}
-                  onClick={() => {
-                    if (nextCursor) changePage([...cursors, nextCursor]);
-                  }}>
-                  Trang sau
-                </button>
-              </nav>
-            )}
-          </>
-        )}
-      </Phase3Query>
-    </div>
   );
 }
 
@@ -338,40 +249,35 @@ export function CreateBill({
   const [amount, setAmount] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const uploadKeys = useRef<string[]>([]);
+  const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const action = useFormAction(['amount', 'businessDate', 'paymentMethod', 'staffId', 'photos'], {
-    apiFields: { totalAmountVnd: 'amount' },
-  });
+  const action = useFormAction();
   return (
     <form
-      onInput={action.onChange}
-      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         if (!amountOf(amount)) {
-          action.rejectField(event.currentTarget, 'amount', 'Nhập tổng tiền bill lớn hơn 0.');
+          setError('Nhập tổng tiền bill lớn hơn 0.');
+          (
+            event.currentTarget.elements.namedItem('amount') as HTMLInputElement
+          ).focus();
           return;
         }
-        void action.run(async () => {
-          try {
-            await onSave(
-              {
-                appointmentId: appointment.id,
-                staffId: String(fields.get('staffId')),
-                businessDate: String(fields.get('businessDate')),
-                totalAmountVnd: amountOf(amount),
-                paymentMethod: fields.get('paymentMethod') as Payment,
-                uploadKeys: uploadKeys.current,
-              },
-              files,
-              setProgress,
-            );
-          } catch (error) {
-            if (!(error instanceof PhotoError)) throw error;
-            action.setFieldError('photos', error.message);
-          }
-        });
+        void action.run(() =>
+          onSave(
+            {
+              appointmentId: appointment.id,
+              staffId: String(fields.get('staff')),
+              businessDate: String(fields.get('date')),
+              totalAmountVnd: amountOf(amount),
+              paymentMethod: fields.get('payment') as Payment,
+              uploadKeys: uploadKeys.current,
+            },
+            files,
+            setProgress,
+          ),
+        );
       }}
     >
       <fieldset
@@ -380,13 +286,13 @@ export function CreateBill({
         aria-busy={action.busy}
       >
         <div className="bill-amount-first">
-          <Field label="Tổng tiền bill (đ)" error={action.fieldErrors.amount}>
+          <Field label="Tổng tiền bill (đ)">
             <MoneyInput
               name="amount"
               digits={amount}
               onDigits={(value) => {
                 setAmount(value);
-                if (action.fieldErrors.amount) action.setFieldError('amount', '');
+                setError('');
               }}
               placeholder="Nhập tổng tiền"
               required
@@ -396,19 +302,20 @@ export function CreateBill({
         <div className="card pad">
           <strong>Khách từ lịch hẹn</strong>
           <div>
-            {appointment.customer.fullName} · {appointment.customer.phoneRaw}
+            {appointment.customer.fullName}
+            {appointment.customer.phoneRaw && ` · ${appointment.customer.phoneRaw}`}
           </div>
           <small>
             {displayDate(appointment.appointmentDate)} lúc{' '}
             {appointment.appointmentTime}
           </small>
         </div>
-        <div className="form-grid">
-          <Field label="Ngày tạo" error={action.fieldErrors.businessDate}>
-            <input name="businessDate" type="date" defaultValue={today} required />
+        <div className="form-grid bill-date-payment">
+          <Field label="Ngày tạo">
+            <input name="date" type="date" defaultValue={today} required />
           </Field>
-          <Field label="Thanh toán" error={action.fieldErrors.paymentMethod}>
-            <select name="paymentMethod" defaultValue="bank_transfer">
+          <Field label="Thanh toán">
+            <select name="payment" defaultValue="bank_transfer">
               {Object.entries(payments).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -417,8 +324,8 @@ export function CreateBill({
             </select>
           </Field>
         </div>
-        <Field label="Nhân viên làm" error={action.fieldErrors.staffId}>
-          <select id="bill-staff" name="staffId" required defaultValue="">
+        <Field label="Nhân viên làm">
+          <select id="bill-staff" name="staff" required defaultValue="">
             <option value="">Chọn nhân viên</option>
             {staff.map((user) => (
               <option key={user.id} value={user.id}>
@@ -427,13 +334,7 @@ export function CreateBill({
             ))}
           </select>
         </Field>
-        <Field
-          label="Ảnh trong bill"
-          error={action.fieldErrors.photos}
-          hint={demo
-            ? 'Chọn ảnh để xem trước trong bản mẫu.'
-            : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'}
-        >
+        <Field label="Ảnh trong bill">
           <input
             name="photos"
             type="file"
@@ -456,18 +357,23 @@ export function CreateBill({
               uploadKeys.current = message
                 ? []
                 : selected.map(() => crypto.randomUUID());
-              action.setFieldError('photos', message);
+              setError(message);
             }}
           />
+          <small>
+            {demo
+              ? 'Chọn ảnh để xem trước trong bản mẫu.'
+              : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'}
+          </small>
         </Field>
         <div className="upload-preview">
           {files.map((file, index) => (
             <Preview key={index} file={file} position={index + 1} />
           ))}
         </div>
-        {action.error && (
+        {(error || action.error) && (
           <p className="form-error" role="alert">
-            {action.error}
+            {error || action.error}
           </p>
         )}
         {demo && (
@@ -714,7 +620,6 @@ function PhotoUpload({
   const [selection, setSelection] = useState<{ blob: Blob; name: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [fileError, setFileError] = useState('');
   const active = useRef(false);
 
   async function send() {
@@ -736,7 +641,8 @@ function PhotoUpload({
   return (
     <div className="empty-slot bill-photo-upload" aria-busy={busy}>
       <span>Ảnh {index} chưa tải xong</span>
-      <Field label={`Chọn lại đúng ảnh ${index}`} error={fileError}>
+      <label>
+        Chọn lại đúng ảnh {index}
         <input
           type="file"
           accept="image/jpeg,image/webp,image/png"
@@ -748,12 +654,11 @@ function PhotoUpload({
             active.current = true;
             setBusy(true);
             setError('');
-            setFileError('');
             setSelection(undefined);
             try {
               setSelection({ blob: await preparePhoto(file), name: file.name });
             } catch (error) {
-              setFileError(
+              setError(
                 error instanceof Error ? error.message : 'Không đọc được ảnh.',
               );
             } finally {
@@ -762,7 +667,7 @@ function PhotoUpload({
             }
           }}
         />
-      </Field>
+      </label>
       {selection && <small role="status">{selection.name}</small>}
       <button
         className="secondary"

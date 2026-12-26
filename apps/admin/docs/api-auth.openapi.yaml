@@ -33,7 +33,7 @@ paths:
           description: Đã xác thực và cấp phiên mới
           headers:
             Set-Cookie:
-              description: Cookie __Host-neko_admin có Secure, HttpOnly, SameSite=Lax, Path=/ và Max-Age=28800 (khi mở/tải lại trang hoặc GET /api/me với phiên hợp lệ, máy chủ gửi lại cookie với Max-Age giới hạn theo thời gian còn lại trên D1 mà không sửa bản ghi phiên)
+              description: Cookie __Host-neko_admin có Secure, HttpOnly, SameSite=Strict, Path=/ và Max-Age=28800
               schema: { type: string }
           content:
             application/json:
@@ -94,7 +94,7 @@ paths:
   /api/auth/password:
     post:
       operationId: changeAdminPassword
-      description: Xác minh mật khẩu hiện tại của quản trị viên hoặc nhân viên đang có phiên hợp lệ. Máy chủ lấy tài khoản cần đổi mật khẩu từ phiên và từ chối tham số truy vấn. D1 cập nhật thông tin xác thực và thu hồi mọi phiên của tài khoản đó trong cùng một thao tác. Hạn mức thử đổi mật khẩu tách khỏi hạn mức đăng nhập.
+      description: Xác minh mật khẩu hiện tại của Admin đang đăng nhập. Cập nhật thông tin xác thực và thu hồi mọi phiên của tài khoản trong cùng một thao tác D1. Hạn mức thử đổi mật khẩu tách khỏi hạn mức đăng nhập.
       security:
         - AdminSession: []
       parameters:
@@ -137,7 +137,7 @@ paths:
           description: Phiên đã hết hạn hoặc bị thu hồi
           content: *errorContent
         '403':
-          description: Nguồn yêu cầu không hợp lệ hoặc tài khoản đã bị khóa
+          description: Nguồn yêu cầu không hợp lệ hoặc tài khoản không có quyền Admin đang hoạt động
           content: *errorContent
         '413':
           description: Nội dung JSON vượt 16 KiB

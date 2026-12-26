@@ -1,5 +1,4 @@
-import { normalizePhone } from './d1.ts';
-import type { AdminDatabase, AdminRepository, Appointment } from './d1.ts';
+import type { AdminDatabase, AdminRepository } from './d1.ts';
 import { ApiProblem, idPattern, invalid, isDate, jsonBody, keyPattern, missing, requestKey } from './http.ts';
 import { handleBillImage } from './images.ts';
 import type { BillImageStore } from './images.ts';
@@ -16,6 +15,7 @@ const vietnamClock = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const appointmentFields = ['appointmentDate', 'appointmentTime', 'source', 'depositVnd'];
+const appointmentEditFields = [...appointmentFields, 'phoneRaw'];
 const appointmentSources = ['ads', 'organic', 'walk_in'] as const;
 const paymentMethods = ['cash', 'bank_transfer'] as const;
 
@@ -37,6 +37,11 @@ export function integer(value: unknown, field: string, min: number) {
 export function string(value: unknown, field: string, max: number) {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) invalid(field);
   return value.trim();
+}
+
+function appointmentPhone(value: unknown) {
+  return typeof value === 'string' && value.length <= 32 && !value.trim()
+    ? '' : string(value, 'phoneRaw', 32);
 }
 
 function id(value: unknown, field: string) {
@@ -120,8 +125,7 @@ export async function handlePhase2(
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
   if (newAppointment) {
     const body = await jsonBody(request, ['fullName', 'phoneRaw', 'customerId', ...appointmentFields]);
-    const phoneRaw = string(body.phoneRaw, 'phoneRaw', 32);
-    if (!normalizePhone(phoneRaw)) invalid('phoneRaw');
+    const phoneRaw = body.phoneRaw === undefined ? '' : appointmentPhone(body.phoneRaw);
     return mutations.createAppointment({
       fullName: string(body.fullName, 'fullName', 120), phoneRaw,
       customerId: body.customerId === undefined ? undefined : id(body.customerId, 'customerId'),
@@ -142,15 +146,16 @@ export async function handlePhase2(
   }
   if (appointment) {
     const cancelling = Boolean(appointment[2]);
-    const body = await jsonBody(request, cancelling ? ['revision'] : ['revision', ...appointmentFields]);
-    const delta: Partial<Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'source' | 'depositVnd' | 'revision'>> = {};
+    const body = await jsonBody(request, cancelling ? ['revision'] : ['revision', ...appointmentEditFields]);
+    const delta: Parameters<AdminMutations['changeAppointment']>[1] = {};
     if (body.revision !== undefined) delta.revision = integer(body.revision, 'revision', 1);
     if (!cancelling) {
-      if (!appointmentFields.some((field) => body[field] !== undefined)) invalid('body');
+      if (!appointmentEditFields.some((field) => body[field] !== undefined)) invalid('body');
       if (body.appointmentDate !== undefined) delta.appointmentDate = date(body.appointmentDate, 'appointmentDate');
       if (body.appointmentTime !== undefined) delta.appointmentTime = time(body.appointmentTime);
       if (body.source !== undefined) delta.source = oneOf(body.source, 'source', appointmentSources);
       if (body.depositVnd !== undefined) delta.depositVnd = integer(body.depositVnd, 'depositVnd', 0);
+      if (body.phoneRaw !== undefined) delta.phoneRaw = appointmentPhone(body.phoneRaw);
     }
     return mutations.changeAppointment(appointment[1], delta, cancelling);
   }

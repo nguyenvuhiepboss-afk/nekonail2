@@ -125,7 +125,8 @@ test('Drive 409 requires checking the reserved file before marking ready', async
 
 test('private CSV exports use list filters, neutralize formulas and audit only authorized exports', async (t) => {
   const { api, sqlite } = setup(t);
-  sqlite.prepare("UPDATE customers SET full_name = ?, phone_raw = ? WHERE id = ?").run('=14+2,"mẫu"', '+84 000 000 001', 'c1');
+  sqlite.prepare("UPDATE customers SET full_name = ?, phone_raw = ? WHERE id = 'c1'").run('Tên mới', '+84 000 000 001');
+  sqlite.prepare("UPDATE appointments SET customer_name = ? WHERE id = 'a1'").run('=14+2,"mẫu"');
 
   for (const path of ['/bills.csv', '/customers.csv']) {
     assert.equal((await api(path, 'GET', undefined, undefined, null)).status, 401);
@@ -147,6 +148,7 @@ test('private CSV exports use list filters, neutralize formulas and audit only a
   assert.equal(customers.status, 200);
   const customerCsv = new TextDecoder().decode(customers.bytes).trimEnd();
   assert.equal(customerCsv.split('\r\n').length, 2);
+  assert.match(customerCsv, /"Tên mới"/);
   assert.match(customerCsv, /"'\+84 000 000 001"/);
   assert.equal((await api('/bills.csv?limit=1')).status, 422);
   assert.deepEqual(sqlite.prepare("SELECT action, actor_id FROM audit_log WHERE action LIKE 'export.%' ORDER BY action")

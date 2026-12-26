@@ -1,5 +1,3 @@
-import { maskCustomerPhone, maskPhonesInText } from './phone-mask.ts';
-
 type SqlValue = string | number | null;
 
 interface D1Result<T> {
@@ -39,19 +37,18 @@ const settingsUserSelect = `
 `;
 const settingsUser = (row: SettingsUserRow) => ({ ...row, isActive: row.isActive === 1 });
 
-interface BookingCustomer {
-  id: string | null;
+interface CustomerSummary {
+  id: string;
   fullName: string;
   phoneRaw: string;
 }
 
-export interface Customer extends BookingCustomer {
-  id: string;
+export interface Customer extends CustomerSummary {
   phoneNormalized: string;
 }
 
 interface CustomerColumns {
-  customerId: string | null;
+  customerId: string;
   customerName: string;
   customerPhone: string;
 }
@@ -70,7 +67,7 @@ interface AppointmentFields {
 }
 
 type AppointmentRow = AppointmentFields & CustomerColumns;
-export type Appointment = AppointmentFields & { customerId: string | null; customer: BookingCustomer };
+export type Appointment = AppointmentFields & { customerId: string; customer: CustomerSummary };
 
 export interface BillImage {
   id: string;
@@ -96,7 +93,7 @@ interface BillFields {
 }
 
 type BillRow = BillFields & CustomerColumns & { images: string };
-export type Bill = BillFields & { customer: BookingCustomer; images: BillImage[] };
+export type Bill = BillFields & { customer: CustomerSummary; images: BillImage[] };
 
 interface ImageStorageRecord extends BillImage {
   driveFileId: string | null;
@@ -133,15 +130,10 @@ interface RevenueRow {
   bankTransferVnd: string;
 }
 
-const bookingName = 'coalesce(a.booking_name, c.full_name)';
-const bookingNameSearch = 'coalesce(a.booking_name_search, c.name_search)';
-const bookingCustomerColumns = `CASE WHEN a.profile_matches_booking = 1 THEN c.id END AS customerId,
-  ${bookingName} AS customerName, c.phone_raw AS customerPhone`;
-
 const appointmentSelect = `
   SELECT a.id, a.appointment_date AS appointmentDate, a.appointment_time AS appointmentTime,
     a.revision, a.source, a.deposit_vnd AS depositVnd, a.status, b.id AS billId, b.staff_id AS staffId,
-    u.full_name AS staffName, ${bookingCustomerColumns}
+    u.full_name AS staffName, c.id AS customerId, a.customer_name AS customerName, c.phone_raw AS customerPhone
   FROM appointments a
   JOIN customers c ON c.id = a.customer_id
   LEFT JOIN bills b ON b.appointment_id = a.id AND b.status IN ('pending', 'approved')
@@ -152,7 +144,8 @@ const billSelect = `
   SELECT b.id, b.bill_code AS billCode, b.appointment_id AS appointmentId, b.staff_id AS staffId,
     u.full_name AS staffName, b.business_date AS businessDate, b.total_amount_vnd AS totalAmountVnd,
     b.payment_method AS paymentMethod, b.status, b.created_at AS createdAt, b.approved_at AS approvedAt,
-    b.approved_by AS approvedBy, ${bookingCustomerColumns},
+    b.approved_by AS approvedBy, c.id AS customerId, a.customer_name AS customerName,
+    c.phone_raw AS customerPhone,
     (
       SELECT json_group_array(json_object(
         'id', id, 'billId', bill_id, 'uploadKey', upload_key, 'sortOrder', sort_order, 'state', state
@@ -165,17 +158,13 @@ const billSelect = `
   JOIN users u ON u.id = b.staff_id
 `;
 
-function billConditions(filter: BillFilter, scopedStaffId: string | null) {
+function billConditions(filter: BillFilter) {
   const conditions = ["b.status IN ('pending', 'approved')"];
   const values: SqlValue[] = [];
   dateRange('b.business_date', filter, conditions, values);
   if (filter.status !== undefined && filter.status !== 'all') {
     conditions.push('b.status = ?');
     values.push(filter.status);
-  }
-  if (scopedStaffId !== null) {
-    conditions.push('b.staff_id = ?');
-    values.push(scopedStaffId);
   }
   if (filter.staffId !== undefined) {
     conditions.push('b.staff_id = ?');
@@ -252,84 +241,12 @@ export function integerTotal(value: string): number {
   return total;
 }
 
-export interface AdminRepositoryOptions {
-  viewerRole?: User['role'];
-  viewerId?: string;
-}
-
-export function resolveStaffScope(options: AdminRepositoryOptions = {}): string | null {
-  if (options.viewerRole === 'staff') {
-    if (typeof options.viewerId !== 'string' || !options.viewerId.trim()) {
-      throw new Error('viewerId is required when viewerRole is staff');
-    }
-    return options.viewerId;
-  }
-  return null;
-}
-
 // Server-side only. The API must verify the session and authorize admin-only calls.
 export class AdminRepository {
   private readonly db: AdminDatabase;
-  private readonly viewerRoleValue?: User['role'];
-  private readonly maskCustomerData: boolean;
-  private readonly scopedStaffId: string | null;
 
-  constructor(db: AdminDatabase, options: AdminRepositoryOptions = {}) {
+  constructor(db: AdminDatabase) {
     this.db = db;
-    this.viewerRoleValue = options.viewerRole;
-    this.maskCustomerData = options.viewerRole === 'staff';
-    this.scopedStaffId = resolveStaffScope(options);
-  }
-
-  get staffScope(): string | null {
-    return this.scopedStaffId;
-  }
-
-  get viewerOptions(): AdminRepositoryOptions {
-    return this.scopedStaffId !== null
-      ? { viewerRole: 'staff', viewerId: this.scopedStaffId }
-      : { viewerRole: this.viewerRoleValue };
-  }
-
-  private maskPhone(value: string): string {
-    return this.maskCustomerData ? maskCustomerPhone(value) : value;
-  }
-
-  private maskText(value: string): string {
-    return this.maskCustomerData ? maskPhonesInText(value) : value;
-  }
-
-  private projectCustomerSummary(customer: BookingCustomer): BookingCustomer {
-    if (!this.maskCustomerData) return customer;
-    return {
-      ...customer,
-      fullName: this.maskText(customer.fullName),
-      phoneRaw: this.maskPhone(customer.phoneRaw),
-    };
-  }
-
-  private projectCustomerRecord<T extends Customer>(customer: T): T {
-    if (!this.maskCustomerData) return customer;
-    return {
-      ...customer,
-      fullName: this.maskText(customer.fullName),
-      phoneRaw: this.maskPhone(customer.phoneRaw),
-      phoneNormalized: this.maskPhone(customer.phoneNormalized),
-    };
-  }
-
-  private projectAppointment(row: AppointmentRow): Appointment {
-    const appointment = appointmentFromRow(row);
-    return this.maskCustomerData
-      ? { ...appointment, customer: this.projectCustomerSummary(appointment.customer) }
-      : appointment;
-  }
-
-  private projectBill(row: BillRow): Bill {
-    const bill = billFromRow(row);
-    return this.maskCustomerData
-      ? { ...bill, customer: this.projectCustomerSummary(bill.customer) }
-      : bill;
   }
 
   async getStore() {
@@ -353,7 +270,7 @@ export class AdminRepository {
 
   async getAppointment(id: string): Promise<Appointment | null> {
     const row = await this.db.prepare(appointmentSelect + ' WHERE a.id = ?').bind(id).first<AppointmentRow>();
-    return row && this.projectAppointment(row);
+    return row && appointmentFromRow(row);
   }
 
   async listActiveWorkers() {
@@ -366,16 +283,15 @@ export class AdminRepository {
   async getToday(date: string, time: string) {
     type Metrics = { revenueVnd: string; approvedCount: number; activeCount: number;
       upcomingCount: number; pendingCount: number };
-    const scope = this.scopedStaffId;
     const result = await this.db.batch<Metrics | AppointmentRow | BillRow>([
       this.db.prepare(`
         SELECT count(*) AS approvedCount, CAST(coalesce(sum(total_amount_vnd), 0) AS TEXT) AS revenueVnd,
           (SELECT count(*) FROM appointments WHERE status = 'active' AND appointment_date = ?) AS activeCount,
           (SELECT count(*) FROM appointments
             WHERE status = 'active' AND appointment_date = ? AND appointment_time >= ?) AS upcomingCount,
-          (SELECT count(*) FROM bills WHERE status = 'pending' AND (? IS NULL OR staff_id = ?)) AS pendingCount
-        FROM bills WHERE status = 'approved' AND business_date = ? AND (? IS NULL OR staff_id = ?)
-      `).bind(date, date, time, scope, scope, date, scope, scope),
+          (SELECT count(*) FROM bills WHERE status = 'pending') AS pendingCount
+        FROM bills WHERE status = 'approved' AND business_date = ?
+      `).bind(date, date, time, date),
       this.db.prepare(`
         ${appointmentSelect}
         WHERE a.status = 'active' AND a.appointment_date = ? AND a.appointment_time >= ?
@@ -383,21 +299,14 @@ export class AdminRepository {
       `).bind(date, time),
       this.db.prepare(`
         ${billSelect}
-        WHERE b.status = 'pending' AND (? IS NULL OR b.staff_id = ?)
-        ORDER BY b.business_date DESC, b.created_at DESC, b.id DESC LIMIT 50
-      `).bind(scope, scope),
+        WHERE b.status = 'pending' ORDER BY b.business_date DESC, b.created_at DESC, b.id DESC LIMIT 50
+      `),
     ]) as [D1Result<Metrics>, D1Result<AppointmentRow>, D1Result<BillRow>];
     const [{ results: [metrics] }, { results: upcoming }, { results: pending }] = result;
     return {
       ...metrics, date, revenueVnd: integerTotal(metrics.revenueVnd),
-      upcomingAppointments: upcoming.map((row) => this.projectAppointment(row)),
-      pendingBills: pending.map((row) => this.projectBill(row)),
+      upcomingAppointments: upcoming.map(appointmentFromRow), pendingBills: pending.map(billFromRow),
     };
-  }
-
-  private isStaffPhoneProbe(normalizedQuery: string): boolean {
-    if (!this.maskCustomerData || !normalizedQuery) return false;
-    return /[0-9]{2,}/.test(normalizedQuery.replace(/[ \t\u00a0().-]+/g, ''));
   }
 
   async listAppointments(filter: PageFilter & { q?: string } = {}): Promise<Page<Appointment>> {
@@ -406,19 +315,10 @@ export class AdminRepository {
     const values: SqlValue[] = [];
     dateRange('a.appointment_date', filter, conditions, values);
     const name = normalizeName(filter.q ?? '');
-    if (this.isStaffPhoneProbe(name)) {
-      return { items: [], nextCursor: null };
-    }
     if (name) {
-      if (this.maskCustomerData) {
-        // Never match hidden normalized phone digits for staff to prevent digit-by-digit probing.
-        conditions.push(`instr(${bookingNameSearch}, ?) > 0`);
-        values.push(name);
-      } else {
-        const phone = name.replace(/\s/g, '').replace(/^\+84/, '0');
-        conditions.push(`(instr(${bookingNameSearch}, ?) > 0 OR instr(c.phone_normalized, ?) > 0)`);
-        values.push(name, phone);
-      }
+      const phone = name.replace(/\s/g, '').replace(/^\+84/, '0');
+      conditions.push('(instr(a.customer_name_search, ?) > 0 OR instr(c.phone_normalized, ?) > 0)');
+      values.push(name, phone);
     }
     if (filter.cursor != null) {
       conditions.push('(a.appointment_date, a.appointment_time, a.id) < (?, ?, ?)');
@@ -429,20 +329,17 @@ export class AdminRepository {
       WHERE ${conditions.join(' AND ')}
       ORDER BY a.appointment_date DESC, a.appointment_time DESC, a.id DESC LIMIT ?
     `).bind(...values, limit + 1).all<AppointmentRow>();
-    return shapePage(results, limit, (row) => [row.appointmentDate, row.appointmentTime, row.id],
-      (row) => this.projectAppointment(row));
+    return shapePage(results, limit, (row) => [row.appointmentDate, row.appointmentTime, row.id], appointmentFromRow);
   }
 
   async getBill(id: string): Promise<Bill | null> {
-    const scope = this.scopedStaffId;
-    const row = await this.db.prepare(`${billSelect} WHERE b.id = ? AND (? IS NULL OR b.staff_id = ?)`)
-      .bind(id, scope, scope).first<BillRow>();
-    return row && this.projectBill(row);
+    const row = await this.db.prepare(`${billSelect} WHERE b.id = ?`).bind(id).first<BillRow>();
+    return row && billFromRow(row);
   }
 
   async listBills(filter: BillFilter = {}): Promise<Page<Bill> & { count: number; totalVnd: number }> {
     const limit = pageLimit(filter.limit);
-    const { conditions, values } = billConditions(filter, this.scopedStaffId);
+    const { conditions, values } = billConditions(filter);
     const where = conditions.join(' AND ');
     const totals = this.db.prepare(`
       SELECT count(*) AS count, CAST(coalesce(sum(b.total_amount_vnd), 0) AS TEXT) AS totalVnd
@@ -464,17 +361,16 @@ export class AdminRepository {
     const result = await this.db.batch<BillRow | TotalRow>([items, totals]);
     const [{ results: rows }, { results: [total] }] = result as [D1Result<BillRow>, D1Result<TotalRow>];
     return {
-      ...shapePage(rows, limit, (row) => [row.businessDate, row.createdAt, row.id],
-        (row) => this.projectBill(row)),
+      ...shapePage(rows, limit, (row) => [row.businessDate, row.createdAt, row.id], billFromRow),
       count: total.count,
       totalVnd: integerTotal(total.totalVnd),
     };
   }
 
   async exportBills(filter: BillFilter, maxRows: number) {
-    const { conditions, values } = billConditions(filter, this.scopedStaffId);
-    const rows = (await this.db.prepare(`
-      SELECT b.bill_code AS billCode, b.business_date AS businessDate, ${bookingName} AS customerName,
+    const { conditions, values } = billConditions(filter);
+    return (await this.db.prepare(`
+      SELECT b.bill_code AS billCode, b.business_date AS businessDate, a.customer_name AS customerName,
         c.phone_raw AS customerPhone, u.full_name AS staffName, b.status, b.payment_method AS paymentMethod,
         b.total_amount_vnd AS totalAmountVnd
       FROM bills b JOIN appointments a ON a.id = b.appointment_id
@@ -484,16 +380,9 @@ export class AdminRepository {
     `).bind(...values, maxRows + 1).all<Pick<BillRow,
       'billCode' | 'businessDate' | 'customerName' | 'customerPhone' |
       'staffName' | 'status' | 'paymentMethod' | 'totalAmountVnd'>>()).results;
-    if (!this.maskCustomerData) return rows;
-    return rows.map((row) => ({
-      ...row,
-      customerName: this.maskText(row.customerName),
-      customerPhone: this.maskPhone(row.customerPhone),
-    }));
   }
 
   async getRevenue(from: string, to: string, staffId?: string) {
-    const scope = this.scopedStaffId;
     const row = await this.db.prepare(`
       SELECT count(*) AS approvedCount,
         CAST(coalesce(sum(total_amount_vnd), 0) AS TEXT) AS revenueVnd,
@@ -501,8 +390,7 @@ export class AdminRepository {
         CAST(coalesce(sum(total_amount_vnd) FILTER (WHERE payment_method = 'bank_transfer'), 0) AS TEXT) AS bankTransferVnd
       FROM bills WHERE status = 'approved' AND business_date BETWEEN ? AND ?
         AND (? IS NULL OR staff_id = ?)
-        AND (? IS NULL OR staff_id = ?)
-    `).bind(from, to, scope, scope, staffId ?? null, staffId ?? null).first<RevenueRow>();
+    `).bind(from, to, staffId ?? null, staffId ?? null).first<RevenueRow>();
     if (row === null) throw new Error('D1 revenue query returned no aggregate');
     return {
       approvedCount: row.approvedCount,
@@ -522,43 +410,36 @@ export class AdminRepository {
       latestStaffName: string | null;
     };
     const name = normalizeName(q);
-    if (this.isStaffPhoneProbe(name)) {
-      return { items: [], nextCursor: null };
-    }
-    const searchCondition = this.maskCustomerData
-      ? 'instr(name_search, ?) > 0'
-      : "(instr(name_search, ?) > 0 OR (? <> '' AND instr(phone_normalized, ?) > 0))";
-    const searchValues: SqlValue[] = this.maskCustomerData
-      ? [name]
-      : [name, name.replace(/\s/g, '').replace(/^\+84/, '0'), name.replace(/\s/g, '').replace(/^\+84/, '0')];
+    const phone = name.replace(/\s/g, '').replace(/^\+84/, '0');
     const { results } = await this.db.prepare(`
       WITH page AS (
         SELECT * FROM customers WHERE (? IS NULL OR id < ?)
-          AND ${searchCondition}
+          AND (instr(name_search, ?) > 0 OR (? <> '' AND instr(phone_normalized, ?) > 0))
         ORDER BY id DESC LIMIT ?
       )
-      SELECT c.id, c.full_name AS fullName, c.phone_raw AS phoneRaw, c.phone_normalized AS phoneNormalized,
+      SELECT c.id, c.full_name AS fullName, c.phone_raw AS phoneRaw,
+        coalesce(c.phone_normalized, '') AS phoneNormalized,
         latest.source AS latestSource, latest.status AS latestAppointmentStatus,
         (SELECT count(*) FROM bills b JOIN appointments a ON a.id = b.appointment_id
-          WHERE a.customer_id = c.id AND a.profile_matches_booking = 1 AND b.status = 'approved') AS visitCount,
+          WHERE a.customer_id = c.id AND b.status = 'approved') AS visitCount,
         (SELECT CAST(coalesce(sum(b.total_amount_vnd), 0) AS TEXT)
           FROM bills b JOIN appointments a ON a.id = b.appointment_id
-          WHERE a.customer_id = c.id AND a.profile_matches_booking = 1 AND b.status = 'approved') AS totalVnd,
+          WHERE a.customer_id = c.id AND b.status = 'approved') AS totalVnd,
         (SELECT max(b.business_date) FROM bills b JOIN appointments a ON a.id = b.appointment_id
-          WHERE a.customer_id = c.id AND a.profile_matches_booking = 1 AND b.status = 'approved') AS lastVisitDate,
+          WHERE a.customer_id = c.id AND b.status = 'approved') AS lastVisitDate,
         (SELECT u.full_name FROM bills b JOIN appointments a ON a.id = b.appointment_id
           JOIN users u ON u.id = b.staff_id
-          WHERE a.customer_id = c.id AND a.profile_matches_booking = 1 AND b.status IN ('pending','approved')
+          WHERE a.customer_id = c.id AND b.status IN ('pending','approved')
           ORDER BY b.business_date DESC, b.created_at DESC, b.id DESC LIMIT 1) AS latestStaffName
       FROM page c
       LEFT JOIN appointments latest ON latest.id = (
-        SELECT id FROM appointments WHERE customer_id = c.id AND profile_matches_booking = 1
+        SELECT id FROM appointments WHERE customer_id = c.id
         ORDER BY appointment_date DESC, appointment_time DESC, id DESC LIMIT 1
       )
       ORDER BY c.id DESC
-    `).bind(afterId, afterId, ...searchValues, limit + 1).all<SummaryRow>();
+    `).bind(afterId, afterId, name, phone, phone, limit + 1).all<SummaryRow>();
     return shapePage(results, limit, (row) => ['customers', 'id', row.id],
-      (row) => ({ ...this.projectCustomerRecord(row), totalVnd: integerTotal(row.totalVnd) }));
+      (row) => ({ ...row, totalVnd: integerTotal(row.totalVnd) }));
   }
 
   async getCustomerHistory(
@@ -569,31 +450,30 @@ export class AdminRepository {
     type CancelledBill = BillRow & { cancelledAt: string; reason: string };
     const statements = [
       this.db.prepare(`
-        SELECT id, full_name AS fullName, phone_raw AS phoneRaw, phone_normalized AS phoneNormalized
+        SELECT id, full_name AS fullName, phone_raw AS phoneRaw, coalesce(phone_normalized, '') AS phoneNormalized
         FROM customers WHERE id = ?
       `).bind(id),
       this.db.prepare(`
         SELECT
-          (SELECT count(*) FROM appointments WHERE customer_id = ? AND profile_matches_booking = 1 AND status = 'active') AS appointments,
+          (SELECT count(*) FROM appointments WHERE customer_id = ? AND status = 'active') AS appointments,
           count(*) FILTER (WHERE b.status IN ('pending','approved')) AS bills,
           count(*) FILTER (WHERE b.status = 'cancelled')
-            + (SELECT count(*) FROM appointments WHERE customer_id = ? AND profile_matches_booking = 1 AND status = 'cancelled') AS cancellations
-        FROM bills b JOIN appointments a ON a.id = b.appointment_id
-        WHERE a.customer_id = ? AND a.profile_matches_booking = 1
+            + (SELECT count(*) FROM appointments WHERE customer_id = ? AND status = 'cancelled') AS cancellations
+        FROM bills b JOIN appointments a ON a.id = b.appointment_id WHERE a.customer_id = ?
       `).bind(id, id, id),
       this.db.prepare(`
-        ${appointmentSelect} WHERE a.customer_id = ? AND a.profile_matches_booking = 1 AND a.status = 'active'
+        ${appointmentSelect} WHERE a.customer_id = ? AND a.status = 'active'
           AND (a.appointment_date, a.appointment_time, a.id) < (?, ?, ?)
         ORDER BY a.appointment_date DESC, a.appointment_time DESC, a.id DESC LIMIT ?
       `).bind(id, ...cursor.appointments, limit + 1),
       this.db.prepare(`
-        ${billSelect} WHERE a.customer_id = ? AND a.profile_matches_booking = 1 AND b.status IN ('pending','approved')
+        ${billSelect} WHERE a.customer_id = ? AND b.status IN ('pending','approved')
           AND (b.business_date, b.created_at, b.id) < (?, ?, ?)
         ORDER BY b.business_date DESC, b.created_at DESC, b.id DESC LIMIT ?
       `).bind(id, ...cursor.bills, limit + 1),
       this.db.prepare(`
         SELECT records.*, a.cancelled_at AS cancelledAt
-        FROM (${appointmentSelect} WHERE a.customer_id = ? AND a.profile_matches_booking = 1 AND a.status = 'cancelled'
+        FROM (${appointmentSelect} WHERE a.customer_id = ? AND a.status = 'cancelled'
           AND (a.cancelled_at, 'appointment', a.id) < (?, ?, ?)
           ORDER BY a.cancelled_at DESC, a.id DESC LIMIT ?) records
         JOIN appointments a ON a.id = records.id
@@ -601,7 +481,7 @@ export class AdminRepository {
       `).bind(id, ...cursor.cancellations, limit + 1),
       this.db.prepare(`
         SELECT records.*, b.cancelled_at AS cancelledAt, b.cancel_reason AS reason
-        FROM (${billSelect} WHERE a.customer_id = ? AND a.profile_matches_booking = 1 AND b.status = 'cancelled'
+        FROM (${billSelect} WHERE a.customer_id = ? AND b.status = 'cancelled'
           AND (b.cancelled_at, 'bill', b.id) < (?, ?, ?)
           ORDER BY b.cancelled_at DESC, b.id DESC LIMIT ?) records
         JOIN bills b ON b.id = records.id
@@ -615,15 +495,13 @@ export class AdminRepository {
       ];
     const [customer] = customers.results;
     if (!customer) return null;
-    const appointments = shapePage(active.results, limit, (a) => [a.appointmentDate, a.appointmentTime, a.id],
-      (row) => this.projectAppointment(row));
-    const bills = shapePage(effective.results, limit, (b) => [b.businessDate, b.createdAt, b.id],
-      (row) => this.projectBill(row));
+    const appointments = shapePage(active.results, limit, (a) => [a.appointmentDate, a.appointmentTime, a.id], appointmentFromRow);
+    const bills = shapePage(effective.results, limit, (b) => [b.businessDate, b.createdAt, b.id], billFromRow);
     const cancelled = [
       ...cancelledAppointments.results.map(({ cancelledAt, ...row }) =>
-        ({ id: row.id, kind: 'appointment' as const, appointment: this.projectAppointment(row), cancelledAt })),
+        ({ id: row.id, kind: 'appointment' as const, appointment: appointmentFromRow(row), cancelledAt })),
       ...cancelledBills.results.map(({ cancelledAt, reason, ...row }) =>
-        ({ id: row.id, kind: 'bill' as const, bill: this.projectBill(row), cancelledAt, reason: this.maskText(reason) })),
+        ({ id: row.id, kind: 'bill' as const, bill: billFromRow(row), cancelledAt, reason })),
     ];
     const key = (row: typeof cancelled[number]) => [row.cancelledAt, row.kind, row.id];
     cancelled.sort((a, b) => {
@@ -633,8 +511,7 @@ export class AdminRepository {
     });
     const cancellations = shapePage(cancelled, limit, key, (row) => row);
     return {
-      customer: this.projectCustomerRecord(customer),
-      appointments: appointments.items, bills: bills.items, cancellations: cancellations.items,
+      customer, appointments: appointments.items, bills: bills.items, cancellations: cancellations.items,
       counts: totals.results[0],
       nextCursors: { appointments: appointments.nextCursor, bills: bills.nextCursor, cancellations: cancellations.nextCursor },
     };

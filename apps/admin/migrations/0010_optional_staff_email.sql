@@ -2,14 +2,15 @@
 -- Uses PRAGMA defer_foreign_keys = ON and snapshots/clears/restores dependent tables so the rebuild
 -- succeeds inside a single Cloudflare D1 transaction with foreign_keys = ON and preserves
 -- admin_credentials, admin_sessions, bills (including sequence/bill_code), audit_log, and mcp_tokens.
--- 0001-0006 remain immutable. Back up Production D1 via Time Travel bookmark before applying.
+-- 0001-0009 remain immutable. Preserves appointments.customer_name*, mutation_keys.audit_before, and 0007-0009 objects. Back up Production D1 via Time Travel bookmark before applying.
 
 PRAGMA defer_foreign_keys = ON;
 
 -- 1. Snapshot dependent tables (exact column lists; excludes generated column bills.bill_code).
 CREATE TABLE _mig_appointments AS
     SELECT id, customer_id, appointment_date, appointment_time, source, deposit_vnd,
-           status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision
+           status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision,
+           customer_name, customer_name_search
     FROM appointments;
 CREATE TABLE _mig_bills AS
     SELECT sequence, id, appointment_id, staff_id, business_date, total_amount_vnd, payment_method,
@@ -34,7 +35,7 @@ CREATE TABLE _mig_audit_log AS
     SELECT id, actor_id, action, entity_type, entity_id, request_id, created_at, change_summary
     FROM audit_log;
 CREATE TABLE _mig_mutation_keys AS
-    SELECT id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at
+    SELECT id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at, audit_before
     FROM mutation_keys;
 CREATE TABLE _mig_admin_write_windows AS
     SELECT actor_id, minute, requests
@@ -52,6 +53,7 @@ CREATE TABLE _mig_mcp_tokens AS
 
 -- 2. Temporarily drop DELETE guards and external triggers that reference users.
 DROP TRIGGER IF EXISTS appointments_keep_history;
+DROP TRIGGER IF EXISTS appointments_capture_customer_name;
 DROP TRIGGER IF EXISTS bills_keep_history;
 DROP TRIGGER IF EXISTS audit_log_no_delete;
 DROP TRIGGER IF EXISTS mcp_tokens_no_delete;
@@ -176,10 +178,12 @@ END;
 -- 6. Restore dependent rows parent-first.
 INSERT INTO appointments (
     id, customer_id, appointment_date, appointment_time, source, deposit_vnd,
-    status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision
+    status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision,
+    customer_name, customer_name_search
 )
 SELECT id, customer_id, appointment_date, appointment_time, source, deposit_vnd,
-       status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision
+       status, cancelled_at, cancelled_by, created_by, created_at, updated_at, revision,
+       customer_name, customer_name_search
 FROM _mig_appointments;
 
 INSERT INTO admin_credentials (user_id, username, password_hash, password_changed_at)
@@ -234,8 +238,8 @@ INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id,
 SELECT id, actor_id, action, entity_type, entity_id, request_id, created_at, change_summary
 FROM _mig_audit_log;
 
-INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at)
-SELECT id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at
+INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at, audit_before)
+SELECT id, actor_id, operation, target_key, request_key, payload_hash, result_id, created_at, audit_before
 FROM _mig_mutation_keys;
 
 INSERT INTO admin_write_windows (actor_id, minute, requests)
@@ -259,6 +263,15 @@ DROP TABLE _mig_appointments;
 -- 8. Recreate temporarily dropped triggers verbatim.
 CREATE TRIGGER appointments_keep_history BEFORE DELETE ON appointments BEGIN
     SELECT RAISE(ABORT, 'APPOINTMENT_HISTORY');
+END;
+
+CREATE TRIGGER appointments_capture_customer_name AFTER INSERT ON appointments
+BEGIN
+    UPDATE appointments
+    SET (customer_name, customer_name_search) = (
+        SELECT full_name, name_search FROM customers WHERE id = NEW.customer_id
+    )
+    WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER bills_keep_history BEFORE DELETE ON bills BEGIN
