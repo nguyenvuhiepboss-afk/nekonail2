@@ -6,10 +6,26 @@ const messages: Record<string, string> = {
   UNAVAILABLE: 'Dịch vụ tạm thời không khả dụng. Vui lòng thử lại.',
 };
 
-export function loginPage(status = 200, code = '', headers?: HeadersInit, passwordChanged = false) {
+export function loginPage(
+  status = 200,
+  code = '',
+  headers?: HeadersInit,
+  passwordChanged = false,
+  fields: Readonly<Record<string, string>> = {},
+) {
   const resultHeaders = new Headers(headers);
   resultHeaders.set('Content-Type', 'text/html; charset=utf-8');
   const message = Object.hasOwn(messages, code) ? messages[code] : '';
+  const sharedCredentialsError = code === 'INVALID_CREDENTIALS';
+  const invalidUsername = code === 'VALIDATION' && Object.hasOwn(fields, 'username');
+  const invalidPassword = code === 'VALIDATION' && Object.hasOwn(fields, 'password');
+  const showNotice = message && !invalidUsername && !invalidPassword;
+
+  function fieldAttributes(field: 'username' | 'password', invalid: boolean) {
+    if (invalid) return ` aria-invalid="true" aria-describedby="${field}-error"`;
+    return sharedCredentialsError ? ' aria-describedby="login-error"' : '';
+  }
+
   return new Response(`<!doctype html>
 <html lang="vi">
 <head>
@@ -29,16 +45,18 @@ export function loginPage(status = 200, code = '', headers?: HeadersInit, passwo
       <small>QUẢN LÝ CỬA HÀNG</small>
     </div>
     <h1>Đăng nhập</h1>
-    ${message ? `<p class="notice error" role="alert">${message}</p>` : ''}
+    ${showNotice ? `<p class="notice error" id="login-error" role="alert">${message}</p>` : ''}
     ${passwordChanged ? '<p class="notice" role="status">Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.</p>' : ''}
     <form action="/login" method="post">
       <div class="field">
         <label for="username">Tên đăng nhập</label>
-        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required${fieldAttributes('username', invalidUsername)}>
+        ${invalidUsername ? '<p class="field-error" id="username-error" role="alert"><strong>Lỗi:</strong> Nhập tên đăng nhập từ 3 đến 64 ký tự, bắt đầu bằng chữ hoặc số. Có thể dùng dấu chấm, gạch dưới và gạch nối.</p>' : ''}
       </div>
       <div class="field">
         <label for="password">Mật khẩu</label>
-        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required>
+        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required${fieldAttributes('password', invalidPassword)}>
+        ${invalidPassword ? '<p class="field-error" id="password-error" role="alert"><strong>Lỗi:</strong> Kiểm tra độ dài và ký tự của mật khẩu.</p>' : ''}
       </div>
       <button type="submit">Đăng nhập</button>
     </form>

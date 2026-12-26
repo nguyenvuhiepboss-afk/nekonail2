@@ -11,6 +11,10 @@
   --deep: #542330;
   --rule: #c9b6a8;
   --soft: #e6d5ca;
+  --panel-border: #896e63;
+  --control-border: #806457;
+  --error: #8b2439;
+  --error-surface: #fbeef0;
   --ok: #245d48;
   --ok-bg: #e2eee6;
   --warn: #80531f;
@@ -168,7 +172,7 @@ small {
 }
 .card {
   background: var(--white);
-  border: 1px solid var(--soft);
+  border: 1.5px solid var(--panel-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
@@ -332,6 +336,7 @@ small {
 }
 .row-label {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .row-label strong {
   display: block;
@@ -512,11 +517,25 @@ small {
 .field textarea {
   width: 100%;
   min-height: 48px;
-  border: 1px solid var(--rule);
+  border: 1.5px solid var(--control-border);
   border-radius: 11px;
   background: var(--white);
   color: var(--ink);
   padding: 11px 12px;
+}
+.field input[aria-invalid='true'],
+.field select[aria-invalid='true'],
+.field textarea[aria-invalid='true'] {
+  border-color: var(--error);
+  border-style: dashed;
+  background: var(--error-surface);
+}
+.field-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .field textarea {
   min-height: 75px;
@@ -1401,7 +1420,8 @@ small {
 .bill-filter-card .filters {
   margin: 7px 0 12px;
 }
-.bill-filter-card .bill-staff-filter {
+.bill-period-card > .field,
+.bill-staff-filter > .field {
   margin: 0;
 }
 .bill-period-modes {
@@ -1426,33 +1446,10 @@ small {
   background: var(--white);
   color: var(--accent);
 }
-#bill-period-label {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 800;
-}
-#bill-period-value {
-  width: 100%;
-  min-height: 48px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--white);
-  color: var(--ink);
-  padding: 8px 12px;
-}
 #bill-period-caption {
   display: block;
   margin-top: 7px;
   color: var(--muted);
-}
-.bill-staff-filter {
-  display: grid;
-  gap: 7px;
-  margin: 2px 0 15px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 800;
 }
 .bill-staff-filter select,
 #bill-staff {

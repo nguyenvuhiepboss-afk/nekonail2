@@ -527,27 +527,32 @@ export function EditAppointment({
       : '',
   );
   const input = useRef<HTMLInputElement>(null);
-  const action = useFormAction();
+  const action = useFormAction(['day', 'time', 'phone', 'deposit'], {
+    apiFields: {
+      appointmentDate: 'day',
+      appointmentTime: 'time',
+      phoneRaw: 'phone',
+      depositVnd: 'deposit',
+    },
+  });
   return (
     <form
+      noValidate
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         const appointmentTime = parseTime(time);
         if (!appointmentTime) {
-          input.current!.setCustomValidity(
-            'Nhập giờ hợp lệ từ 00:00 đến 23:59.',
-          );
-          input.current!.reportValidity();
+          action.rejectField(form, 'time', 'Nhập giờ hợp lệ từ 00:00 đến 23:59.');
           return;
         }
-        const form = event.currentTarget;
         const values = new FormData(form);
         const appointmentDate = String(values.get('day'));
         const phoneRaw = String(values.get('phone')).trim();
         if (phoneRaw && !/^0\d{9,10}$/.test(normalizePhone(phoneRaw))) {
-          const field = form.elements.namedItem('phone') as HTMLInputElement;
-          field.setCustomValidity('Nhập số điện thoại hợp lệ hoặc để trống.');
-          field.reportValidity();
+          action.rejectField(form, 'phone', 'Nhập số điện thoại hợp lệ hoặc để trống.');
           return;
         }
         const originalDigits = appointment.depositVnd
@@ -575,7 +580,7 @@ export function EditAppointment({
           <strong>{appointment.customer.fullName}</strong>
         </div>
         <div className="form-grid">
-          <Field label="Ngày hẹn">
+          <Field label="Ngày hẹn" error={action.fieldErrors.day}>
             <input
               name="day"
               type="date"
@@ -583,16 +588,20 @@ export function EditAppointment({
               required
             />
           </Field>
-          <Field label="Giờ hẹn">
+          <Field label="Giờ hẹn" error={action.fieldErrors.time}>
             <TimeInput
+              name="time"
               inputRef={input}
               value={time}
-              onValue={setTime}
+              onValue={(value) => {
+                setTime(value);
+                if (action.fieldErrors.time) action.setFieldError('time', '');
+              }}
               required
             />
           </Field>
         </div>
-        <Field label="Số điện thoại (tùy chọn)">
+        <Field label="Số điện thoại (tùy chọn)" error={action.fieldErrors.phone}>
           <input
             name="phone"
             type="tel"
@@ -602,8 +611,16 @@ export function EditAppointment({
             onInput={(event) => event.currentTarget.setCustomValidity('')}
           />
         </Field>
-        <Field label="Số tiền cọc (đ)">
-          <MoneyInput digits={deposit} onDigits={setDeposit} placeholder="0" />
+        <Field label="Số tiền cọc (đ)" error={action.fieldErrors.deposit}>
+          <MoneyInput
+            name="deposit"
+            digits={deposit}
+            onDigits={(value) => {
+              setDeposit(value);
+              if (action.fieldErrors.deposit) action.setFieldError('deposit', '');
+            }}
+            placeholder="0"
+          />
         </Field>
         {demo && (
           <p className="note">Thay đổi chỉ tồn tại trong phiên xem này.</p>
