@@ -130,21 +130,25 @@ export default function Bills({
             ))}
           </div>
           {period !== 'all' && (
-            <label id="bill-period-label" htmlFor="bill-period-value">
-              {period === 'week'
-                ? 'Chọn một ngày trong tuần'
-                : period === 'month'
-                  ? 'Chọn tháng'
-                  : 'Chọn ngày'}
+            <Field
+              label={
+                period === 'week'
+                  ? 'Chọn một ngày trong tuần'
+                  : period === 'month'
+                    ? 'Chọn tháng'
+                    : 'Chọn ngày'
+              }
+            >
               <input
                 id="bill-period-value"
                 type={period === 'month' ? 'month' : 'date'}
                 value={filters[period]}
+                aria-describedby={period === 'week' && range ? 'bill-period-caption' : undefined}
                 onChange={(event) =>
                   setFilters({ ...filters, [period]: event.target.value })
                 }
               />
-            </label>
+            </Field>
           )}
           {period === 'all' && <small id="bill-period-caption">Mọi ngày</small>}
           {period === 'week' && range && (
@@ -171,22 +175,23 @@ export default function Bills({
             </button>
           ))}
         </div>
-        <label className="bill-staff-filter">
-          Nhân viên làm
-          <select
-            value={staffId}
-            onChange={(event) =>
-              setFilters({ ...filters, staffId: event.target.value })
-            }
-          >
-            <option value="">Tất cả nhân viên</option>
-            {[...users].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="bill-staff-filter">
+          <Field label="Nhân viên làm">
+            <select
+              value={staffId}
+              onChange={(event) =>
+                setFilters({ ...filters, staffId: event.target.value })
+              }
+            >
+              <option value="">Tất cả nhân viên</option>
+              {[...users].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
       </div>
       <div className="list">
         {rows.map((row) => (
@@ -249,19 +254,26 @@ export function CreateBill({
   const [amount, setAmount] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const uploadKeys = useRef<string[]>([]);
-  const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const action = useFormAction();
+  const action = useFormAction(['amount', 'date', 'staff', 'photos'], {
+    apiFields: {
+      totalAmountVnd: 'amount',
+      businessDate: 'date',
+      staffId: 'staff',
+    },
+  });
   return (
     <form
+      noValidate
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
       onSubmit={(event) => {
         event.preventDefault();
-        const fields = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const fields = new FormData(form);
         if (!amountOf(amount)) {
-          setError('Nhập tổng tiền bill lớn hơn 0.');
-          (
-            event.currentTarget.elements.namedItem('amount') as HTMLInputElement
-          ).focus();
+          action.rejectField(form, 'amount', 'Nhập tổng tiền bill lớn hơn 0.');
           return;
         }
         void action.run(() =>
@@ -286,13 +298,13 @@ export function CreateBill({
         aria-busy={action.busy}
       >
         <div className="bill-amount-first">
-          <Field label="Tổng tiền bill (đ)">
+          <Field label="Tổng tiền bill (đ)" error={action.fieldErrors.amount}>
             <MoneyInput
               name="amount"
               digits={amount}
               onDigits={(value) => {
                 setAmount(value);
-                setError('');
+                if (action.fieldErrors.amount) action.setFieldError('amount', '');
               }}
               placeholder="Nhập tổng tiền"
               required
@@ -301,7 +313,7 @@ export function CreateBill({
         </div>
         <div className="card pad">
           <strong>Khách từ lịch hẹn</strong>
-          <div>
+          <div className="row-label">
             {appointment.customer.fullName}
             {appointment.customer.phoneRaw && ` · ${appointment.customer.phoneRaw}`}
           </div>
@@ -311,7 +323,7 @@ export function CreateBill({
           </small>
         </div>
         <div className="form-grid bill-date-payment">
-          <Field label="Ngày tạo">
+          <Field label="Ngày tạo" error={action.fieldErrors.date}>
             <input name="date" type="date" defaultValue={today} required />
           </Field>
           <Field label="Thanh toán">
@@ -324,7 +336,7 @@ export function CreateBill({
             </select>
           </Field>
         </div>
-        <Field label="Nhân viên làm">
+        <Field label="Nhân viên làm" error={action.fieldErrors.staff}>
           <select id="bill-staff" name="staff" required defaultValue="">
             <option value="">Chọn nhân viên</option>
             {staff.map((user) => (
@@ -334,7 +346,15 @@ export function CreateBill({
             ))}
           </select>
         </Field>
-        <Field label="Ảnh trong bill">
+        <Field
+          label="Ảnh trong bill"
+          error={action.fieldErrors.photos}
+          hint={
+            demo
+              ? 'Chọn ảnh để xem trước trong bản mẫu.'
+              : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'
+          }
+        >
           <input
             name="photos"
             type="file"
@@ -357,23 +377,18 @@ export function CreateBill({
               uploadKeys.current = message
                 ? []
                 : selected.map(() => crypto.randomUUID());
-              setError(message);
+              action.setFieldError('photos', message);
             }}
           />
-          <small>
-            {demo
-              ? 'Chọn ảnh để xem trước trong bản mẫu.'
-              : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'}
-          </small>
         </Field>
         <div className="upload-preview">
           {files.map((file, index) => (
             <Preview key={index} file={file} position={index + 1} />
           ))}
         </div>
-        {(error || action.error) && (
+        {action.error && (
           <p className="form-error" role="alert">
-            {error || action.error}
+            {action.error}
           </p>
         )}
         {demo && (
