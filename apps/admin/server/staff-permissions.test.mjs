@@ -106,11 +106,77 @@ test('staff permissions scope revenue, appointments (<= tomorrow), masked phones
   assert.equal((await api('/bills/b1/cancel', 'POST', { reason: 'Không được phép' }, 'staff-cancel', 'u1')).status, 403);
   assert.equal((await api('/bills/b2/approve', 'POST', {}, 'staff-approve', 'u1')).status, 403);
   assert.equal((await api('/users/u1/reset-password', 'POST', {}, 'staff-reset', 'u1')).status, 403);
-  assert.equal((await api('/appointments', 'POST', {
-    fullName: 'Khách', appointmentDate: '2026-12-20', appointmentTime: '12:00',
-  }, 'staff-create-appt', 'u1')).status, 403);
   assert.equal((await api('/appointments/a3', 'PATCH', { depositVnd: 10000 }, 'staff-edit-appt', 'u1')).status, 403);
   assert.equal((await api('/appointments/a3/cancel', 'POST', {}, 'staff-cancel-appt', 'u1')).status, 403);
+});
+
+test('staff can create appointments to add new customers with masked phone, cannot edit/cancel or probe customerId', async (t) => {
+  const { api, sqlite } = setup(t);
+
+  // Staff cannot supply customerId to probe existing customer records.
+  assert.equal((await api('/appointments', 'POST', {
+    fullName: 'Dò khách', phoneRaw: '0931238907', customerId: 'c1',
+    appointmentDate: '2026-12-20', appointmentTime: '11:00',
+  }, 'staff-probe-customer', 'u1')).status, 403);
+
+  // Staff can create an appointment for a new customer with phone; response masks phone and creates customer.
+  const createdWithPhone = await api('/appointments', 'POST', {
+    fullName: 'Khách Mới SĐT', phoneRaw: '0912345678',
+    appointmentDate: '2026-12-20', appointmentTime: '13:00', source: 'walk_in', depositVnd: 50000,
+  }, 'staff-create-new-customer', 'u1');
+  assert.equal(createdWithPhone.status, 201);
+  assert.equal(createdWithPhone.data.customer.fullName, 'Khách Mới SĐT');
+  assert.equal(createdWithPhone.data.customer.phoneRaw, '091xxx5678');
+  assert.equal(
+    sqlite.prepare("SELECT phone_normalized FROM customers WHERE id = ?").get(createdWithPhone.data.customerId).phone_normalized,
+    '0912345678',
+  );
+
+  // Idempotent retry also keeps phone masked.
+  const retry = await api('/appointments', 'POST', {
+    fullName: 'Khách Mới SĐT', phoneRaw: '0912345678',
+    appointmentDate: '2026-12-20', appointmentTime: '13:00', source: 'walk_in', depositVnd: 50000,
+  }, 'staff-create-new-customer', 'u1');
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.customer.phoneRaw, '091xxx5678');
+
+  // Staff can create a walk-in appointment without phone and immediately bill it.
+  const createdNoPhone = await api('/appointments', 'POST', {
+    fullName: 'Khách Vãng Lai', appointmentDate: '2026-12-21', appointmentTime: '14:30',
+  }, 'staff-create-no-phone', 'u1');
+  assert.equal(createdNoPhone.status, 201);
+  assert.equal(createdNoPhone.data.customer.phoneRaw, '');
+
+  const billed = await api('/bills', 'POST', {
+    appointmentId: createdNoPhone.data.id, staffId: 'u1', businessDate: '2026-12-21',
+    totalAmountVnd: 180000, paymentMethod: 'cash', uploadKeys: [],
+  }, 'staff-bill-new-customer', 'u1');
+  assert.equal(billed.status, 201);
+
+  // Staff can create a future appointment (> tomorrow); only creator sees it (masked), others do not, and staff cannot bill/edit/cancel it.
+  const futureOwn = await api('/appointments', 'POST', {
+    fullName: 'Khách Tuần Sau', phoneRaw: '0987654321',
+    appointmentDate: '2026-12-25', appointmentTime: '15:00',
+  }, 'staff-create-future', 'u1');
+  assert.equal(futureOwn.status, 201);
+  assert.equal(futureOwn.data.customer.phoneRaw, '098xxx4321');
+
+  const listU1 = await api('/appointments?from=2026-12-22', 'GET', undefined, undefined, 'u1');
+  assert.deepEqual(listU1.data.items.map((row) => row.id), [futureOwn.data.id]);
+  assert.equal(listU1.data.items[0].customer.phoneRaw, '098xxx4321');
+  assert.equal((await api(`/appointments/${futureOwn.data.id}`, 'GET', undefined, undefined, 'u1')).status, 200);
+
+  // Another staff member cannot see u1's future appointment.
+  assert.equal((await api('/appointments?from=2026-12-22', 'GET', undefined, undefined, 'u2')).data.items.length, 0);
+  assert.equal((await api(`/appointments/${futureOwn.data.id}`, 'GET', undefined, undefined, 'u2')).status, 404);
+
+  // Staff still cannot edit, cancel, or bill (> tomorrow) even their own created appointment.
+  assert.equal((await api(`/appointments/${createdWithPhone.data.id}`, 'PATCH', { depositVnd: 0 }, 'staff-edit-own', 'u1')).status, 403);
+  assert.equal((await api(`/appointments/${createdWithPhone.data.id}/cancel`, 'POST', {}, 'staff-cancel-own', 'u1')).status, 403);
+  assert.equal((await api('/bills', 'POST', {
+    appointmentId: futureOwn.data.id, staffId: 'u1', businessDate: '2026-12-20',
+    totalAmountVnd: 200000, paymentMethod: 'cash', uploadKeys: [],
+  }, 'staff-bill-future-own', 'u1')).status, 404);
 });
 
 test('staff can create own bill with photo on appointments <= tomorrow and cannot edit appointments or impersonate staff', async (t) => {

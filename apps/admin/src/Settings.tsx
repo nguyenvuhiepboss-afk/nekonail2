@@ -25,7 +25,7 @@ import { useFormAction } from './useFormAction';
 const permission = {
   admin: 'Lịch hẹn, bill và duyệt/hủy bill, báo cáo, lương, khách hàng, cài đặt.',
   staff:
-    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ (chỉ ghi bill, không sửa hoặc hủy lịch); SĐT khách bị che (vd 093xxx8907); bill ghi mới và xem bill đã duyệt, chờ duyệt, đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); Cài đặt chỉ có Đổi mật khẩu và Đăng xuất.',
+    'Xem doanh thu của mình; thêm lịch hẹn (thêm khách mới) và xem lịch hẹn từ ngày mai về quá khứ cùng lịch do mình tạo (chỉ ghi bill với lịch đến ngày mai, không sửa hoặc hủy lịch); SĐT khách bị che (vd 093xxx8907); bill ghi mới và xem bill đã duyệt, chờ duyệt, đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); Cài đặt chỉ có Đổi mật khẩu và Đăng xuất.',
 };
 
 const staffDialogTitles = {

@@ -128,12 +128,9 @@ export async function handlePhase2(
     else allow(method, 'GET', 'PATCH');
     if (!idPattern.test(appointment[1])) missing();
     if (method === 'GET') {
-      const row = await repository.getAppointment(appointment[1], { maskPhones: isStaff });
+      const staffScope = isStaff ? { actorId: actor, maxDate: addDays(businessClock(now).day, 1) } : undefined;
+      const row = await repository.getAppointment(appointment[1], { maskPhones: isStaff, staffScope });
       if (!row) missing();
-      if (isStaff) {
-        const tomorrow = addDays(businessClock(now).day, 1);
-        if (row.appointmentDate > tomorrow) missing();
-      }
       return data(row);
     }
   }
@@ -141,12 +138,15 @@ export async function handlePhase2(
     allow(method, 'POST');
     if (!idPattern.test(billState[1])) missing();
   }
-  if (isStaff && !newBill) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  if (isStaff && !newBill && !newAppointment) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
 
   await rateLimitWrite(db, actor, now);
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
   if (newAppointment) {
     const body = await jsonBody(request, ['fullName', 'phoneRaw', 'customerId', ...appointmentFields]);
+    if (isStaff && body.customerId !== undefined) {
+      throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    }
     const phoneRaw = body.phoneRaw === undefined ? '' : appointmentPhone(body.phoneRaw);
     return mutations.createAppointment({
       fullName: string(body.fullName, 'fullName', 120), phoneRaw,
@@ -154,7 +154,7 @@ export async function handlePhase2(
       appointmentDate: date(body.appointmentDate, 'appointmentDate'), appointmentTime: time(body.appointmentTime),
       source: body.source === undefined ? 'organic' : oneOf(body.source, 'source', appointmentSources),
       depositVnd: body.depositVnd === undefined ? 0 : integer(body.depositVnd, 'depositVnd', 0),
-    });
+    }, actorRole);
   }
   if (newBill) {
     const body = await jsonBody(request, ['appointmentId', 'staffId', 'businessDate', 'totalAmountVnd', 'paymentMethod', 'uploadKeys']);

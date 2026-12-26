@@ -131,9 +131,10 @@ export default function App({
   const isStaff = session?.user.role === 'staff';
   const navPages = pages;
   const maxStaffDay = addDays(today, 1);
-  const visibleAppointments = isStaff
-    ? data.appointments.filter((row) => row.appointmentDate <= maxStaffDay)
-    : data.appointments;
+  const visibleAppointments =
+    isStaff && !live
+      ? data.appointments.filter((row) => row.appointmentDate <= maxStaffDay)
+      : data.appointments;
   const [page, setPage] = useState<Page>('home');
   const activePage: Page = page;
   const waitingForPage = !workspaceReady && (activePage === 'bills' || activePage === 'reports');
@@ -647,7 +648,7 @@ export default function App({
               isStaff={isStaff}
               showCalendar={() => goCalendar()}
               addAppointment={
-                canManage ? () => goCalendar({ focus: true }) : undefined
+                writable ? () => goCalendar({ focus: true }) : undefined
               }
               chooseBill={
                 writable && workspaceReady ? () => goCalendar({ choose: true }) : undefined
@@ -664,18 +665,21 @@ export default function App({
               choosingBill={choosingBill}
               demo={!!demo}
               canCreateBill={writable}
+              maxBillDay={isStaff ? maxStaffDay : undefined}
               editing={
-                canManage
+                writable
                   ? {
                       addDay: (day) =>
                         setExtraDays((current) =>
                           current.includes(day) ? current : [...current, day],
                         ),
                       save: addAppointment,
-                      edit: (appointment) =>
-                        setOverlay({ type: 'edit', appointment }),
-                      cancel: (appointment) =>
-                        setOverlay({ type: 'cancel', appointment }),
+                      ...(canManage && {
+                        edit: (appointment) =>
+                          setOverlay({ type: 'edit', appointment }),
+                        cancel: (appointment) =>
+                          setOverlay({ type: 'cancel', appointment }),
+                      }),
                       notify,
                     }
                   : undefined

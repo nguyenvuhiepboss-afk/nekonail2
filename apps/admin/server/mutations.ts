@@ -97,9 +97,10 @@ export class AdminMutations {
     return record ? { id: record.resultId, replayed: record.id !== attempt } : null;
   }
 
-  async createAppointment(input: NewAppointment) {
+  async createAppointment(input: NewAppointment, actorRole: 'admin' | 'staff' = 'admin') {
     const id = crypto.randomUUID();
     const newCustomerId = crypto.randomUUID();
+    const isStaff = actorRole === 'staff';
     const phone = normalizePhone(input.phoneRaw);
     if (input.phoneRaw && !phone) invalid('phoneRaw');
     const name = normalizeName(input.fullName);
@@ -119,8 +120,8 @@ export class AdminMutations {
         WHERE ` + ownAttempt,
       id, phone, newCustomerId, input.appointmentDate, input.appointmentTime, input.source, input.depositVnd,
       this.actor, attempt],
-    ]);
-    if (result) return this.appointmentResult(result, 201);
+    ], undefined, isStaff);
+    if (result) return this.appointmentResult(result, 201, isStaff);
     if (input.customerId !== undefined) invalid('customerId');
     changed();
   }
@@ -433,8 +434,11 @@ export class AdminMutations {
     return Response.json({ data: store });
   }
 
-  private async appointmentResult(result: { id: string; replayed: boolean }, status = 200) {
-    return Response.json({ data: await this.repository.getAppointment(result.id) }, { status: result.replayed ? 200 : status });
+  private async appointmentResult(result: { id: string; replayed: boolean }, status = 200, isStaff = false) {
+    return Response.json(
+      { data: await this.repository.getAppointment(result.id, isStaff ? { maskPhones: true } : undefined) },
+      { status: result.replayed ? 200 : status },
+    );
   }
 
   private async billResult(result: { id: string; replayed: boolean }, status = 200, isStaff = false) {
