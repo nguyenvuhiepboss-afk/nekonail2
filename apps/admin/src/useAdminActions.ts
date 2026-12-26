@@ -18,18 +18,20 @@ import {
   type CommissionDraft,
   type WorkspaceData,
 } from './adminApi';
-import type { AppointmentDraft, AppointmentRow, BillDraft } from './model';
+import type { AppointmentDraft, AppointmentRow, BillDraft, BillRow } from './model';
 
 export function useAdminActions({
   signal,
   refresh,
   revoke,
   showSavedAppointment,
+  showSavedBill,
 }: {
   signal: AbortSignal;
   refresh: () => Promise<WorkspaceData | undefined>;
   revoke: (error: ApiError) => void;
   showSavedAppointment: (row: AppointmentRow) => void;
+  showSavedBill: (row: BillRow) => void;
 }) {
   const attempts = useRef(new Map<string, { body: string; key: string }>());
 
@@ -96,26 +98,38 @@ export function useAdminActions({
       draft: AppointmentChange,
     ) {
       const body = { ...draft, revision };
-      return write(`edit-appointment:${id}`, body, (key) =>
-        updateAppointment(id, body, key, signal),
+      return write(
+        `edit-appointment:${id}`,
+        body,
+        (key) => updateAppointment(id, body, key, signal),
+        showSavedAppointment,
       );
     },
     cancelAppointment({ id, revision }: AppointmentRow) {
       const body = { revision };
-      return write(`cancel-appointment:${id}`, body, (key) =>
-        cancelAppointment(id, body, key, signal),
+      return write(
+        `cancel-appointment:${id}`,
+        body,
+        (key) => cancelAppointment(id, body, key, signal),
+        showSavedAppointment,
       );
     },
     addBill(draft: BillDraft) {
-      return write(`create-bill:${draft.appointmentId}`, draft, (key) =>
-        saveBill(draft, key, signal),
+      return write(
+        `create-bill:${draft.appointmentId}`,
+        draft,
+        (key) => saveBill(draft, key, signal),
+        showSavedBill,
       );
     },
     async approveBill(id: string) {
       try {
         return {
-          ...(await write(`approve-bill:${id}`, {}, (key) =>
-            approveBill(id, key, signal),
+          ...(await write(
+            `approve-bill:${id}`,
+            {},
+            (key) => approveBill(id, key, signal),
+            showSavedBill,
           )),
           alreadyApproved: false,
         };
@@ -124,7 +138,11 @@ export function useAdminActions({
           throw error;
         const result = await getBill(id, signal);
         if (result.status !== 'approved') throw error;
-        return { result, data: await refresh(), alreadyApproved: true };
+        showSavedBill(result);
+        void refresh().catch(() => {
+          // Already handled by the workspace, including an expired session.
+        });
+        return { result, data: undefined, alreadyApproved: true };
       }
     },
     async upload(billId: string, imageId: string, blob: Blob, key: string) {
