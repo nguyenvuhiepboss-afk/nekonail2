@@ -372,6 +372,7 @@ export type StoreDetails = typeof store;
 export type AccountDraft = {
   fullName: string;
   role: Role;
+  username?: string;
   phoneRaw?: string;
   email?: string;
 };
@@ -380,11 +381,13 @@ export type CommissionDraft = Pick<Commission, 'rateBp' | 'effectiveFrom'>;
 
 export function normalizeAccountDraft(input: AccountDraft): AccountDraft {
   const fullName = input.fullName.trim();
+  const username = input.username?.trim().toLowerCase() ?? '';
   const phoneRaw = input.phoneRaw?.trim() ?? '';
   const email = input.email?.trim() ?? '';
   return {
     fullName,
     role: input.role,
+    ...(username && { username }),
     ...(phoneRaw && { phoneRaw }),
     ...(email && { email }),
   };
@@ -487,4 +490,10 @@ export const saveCommission = (
   id: string, body: CommissionDraft, key: string, signal: AbortSignal,
 ) => read<Commission>(`${userPath(id)}/commissions`, signal, {
   method: 'POST', key, body,
+});
+
+export const resetStaffPassword = (
+  id: string, key: string, signal: AbortSignal, username?: string,
+) => read<User>(`${userPath(id)}/reset-password`, signal, {
+  method: 'POST', key, body: username ? { username } : {},
 });

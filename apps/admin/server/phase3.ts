@@ -4,6 +4,7 @@ import { ApiProblem, idPattern, invalid, jsonBody, missing, requestKey } from '.
 import { AdminMutations, rateLimitWrite } from './mutations.ts';
 import { payroll } from './payroll.ts';
 import { allow, businessClock, data, date, integer, oneOf, string } from './phase2.ts';
+import { hashPassword, usernamePattern, validPassword } from './password.ts';
 import { listAuditHistory } from './audit-history.ts';
 import { auditCategories } from '../shared/audit-history.ts';
 import type { AuditCategory } from '../shared/audit-history.ts';
@@ -73,6 +74,7 @@ export async function handlePhase3(
   request: Request, path: string, db: AdminDatabase, repository: AdminRepository,
   actor: string, requestId: string, now: () => Date,
   actorRole: 'admin' | 'staff' = 'admin',
+  passwordOptions: { minPasswordLength?: number; defaultStaffPassword?: string } = {},
 ): Promise<Response | undefined> {
   const method = request.method;
   const params = new URL(request.url).searchParams;
@@ -124,7 +126,7 @@ export async function handlePhase3(
 
   const storeRoute = path === '/api/store';
   const usersRoute = path === '/api/users';
-  const target = path.match(/^\/api\/users\/([^/]+)(\/commissions)?$/);
+  const target = path.match(/^\/api\/users\/([^/]+)(\/(?:commissions|reset-password))?$/);
   if (!storeRoute && !usersRoute && !target) return;
   if (isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
   if (target && !idPattern.test(target[1])) missing();
@@ -153,7 +155,7 @@ export async function handlePhase3(
     });
   }
   if (usersRoute) {
-    const body = await jsonBody(request, ['fullName', 'phoneRaw', 'email', 'role']);
+    const body = await jsonBody(request, ['fullName', 'username', 'phoneRaw', 'email', 'role']);
     const fullName = string(body.fullName, 'fullName', 120);
     const role = userRole(body.role);
     let email: string | null = null;
@@ -182,10 +184,51 @@ export async function handlePhase3(
         invalidField('phoneRaw', 'Nhập số điện thoại 10–11 chữ số hoặc bắt đầu bằng +84.');
       }
     }
-    return mutations.createUser({ fullName, email, phoneRaw, phoneNormalized, role }, day);
+    let initialCredential: { username: string; passwordHash: string } | undefined;
+    if (role === 'staff') {
+      const rawUsername = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+      if (!rawUsername) {
+        invalidField('username', 'Nhập tên đăng nhập cho nhân viên.');
+      }
+      if (!usernamePattern.test(rawUsername)) {
+        invalidField('username', 'Tên đăng nhập dài 3-64 ký tự, bắt đầu bằng chữ hoặc số, chỉ dùng chữ thường, số, dấu chấm, gạch dưới, gạch nối.');
+      }
+      const defaultPassword = passwordOptions.defaultStaffPassword;
+      if (typeof defaultPassword !== 'string' || !defaultPassword) {
+        throw new ApiProblem(503, 'DEFAULT_PASSWORD_MISSING', 'Chưa cấu hình mật khẩu mặc định nhân viên (DEFAULT_STAFF_PASSWORD).');
+      }
+      if (!validPassword(defaultPassword, passwordOptions.minPasswordLength)) {
+        throw new ApiProblem(503, 'DEFAULT_PASSWORD_INVALID', 'Mật khẩu mặc định nhân viên chưa đủ độ dài tối thiểu.');
+      }
+      initialCredential = {
+        username: rawUsername,
+        passwordHash: await hashPassword(defaultPassword, passwordOptions.minPasswordLength),
+      };
+    }
+    return mutations.createUser({ fullName, email, phoneRaw, phoneNormalized, role }, day, initialCredential);
   }
   if (!target) missing();
-  if (target[2]) {
+  if (target[2] === '/reset-password') {
+    const body = await jsonBody(request, ['username']);
+    let requestedUsername: string | undefined;
+    if (body.username !== undefined) {
+      const trimmed = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+      if (!usernamePattern.test(trimmed)) {
+        invalidField('username', 'Tên đăng nhập dài 3-64 ký tự, bắt đầu bằng chữ hoặc số, chỉ dùng chữ thường, số, dấu chấm, gạch dưới, gạch nối.');
+      }
+      requestedUsername = trimmed;
+    }
+    const defaultPassword = passwordOptions.defaultStaffPassword;
+    if (typeof defaultPassword !== 'string' || !defaultPassword) {
+      throw new ApiProblem(503, 'DEFAULT_PASSWORD_MISSING', 'Chưa cấu hình mật khẩu mặc định nhân viên (DEFAULT_STAFF_PASSWORD).');
+    }
+    if (!validPassword(defaultPassword, passwordOptions.minPasswordLength)) {
+      throw new ApiProblem(503, 'DEFAULT_PASSWORD_INVALID', 'Mật khẩu mặc định nhân viên chưa đủ độ dài tối thiểu.');
+    }
+    const passwordHash = await hashPassword(defaultPassword, passwordOptions.minPasswordLength);
+    return mutations.resetStaffPassword(target[1], passwordHash, day, requestedUsername);
+  }
+  if (target[2] === '/commissions') {
     const body = await jsonBody(request, ['rateBp', 'effectiveFrom']);
     const rate = integer(body.rateBp, 'rateBp', 0);
     if (rate > 10_000 || rate % 50) invalid('rateBp');

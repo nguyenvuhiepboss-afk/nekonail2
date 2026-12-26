@@ -65,6 +65,8 @@ export interface User {
   phoneRaw?: string | null;
   role: Role;
   isActive: boolean;
+  username?: string | null;
+  hasLogin?: boolean;
 }
 
 export interface Commission {

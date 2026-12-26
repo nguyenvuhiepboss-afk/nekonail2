@@ -24,20 +24,36 @@ export interface User {
   phoneRaw?: string | null;
   role: 'admin' | 'staff';
   isActive: boolean;
+  username?: string | null;
+  hasLogin?: boolean;
 }
 
-type UserRow = Omit<User, 'isActive'> & { isActive: number };
-type SettingsUserRow = UserRow & { phoneRaw: string | null; commissionRateBp: number; commissionEffectiveFrom: string | null };
+type UserRow = Omit<User, 'isActive' | 'username' | 'hasLogin'> & { isActive: number };
+type SettingsUserRow = UserRow & {
+  phoneRaw: string | null;
+  username: string | null;
+  hasLogin: number;
+  commissionRateBp: number;
+  commissionEffectiveFrom: string | null;
+};
 const settingsUserSelect = `
   SELECT u.id, u.full_name AS fullName, u.email_normalized AS email, u.phone_raw AS phoneRaw,
     u.role, u.is_active AS isActive,
+    c.username AS username,
+    CASE WHEN c.user_id IS NOT NULL THEN 1 ELSE 0 END AS hasLogin,
     coalesce(h.rate_bp, 0) AS commissionRateBp, h.effective_from AS commissionEffectiveFrom
-  FROM users u LEFT JOIN commission_history h ON h.id = (
+  FROM users u
+  LEFT JOIN admin_credentials c ON c.user_id = u.id
+  LEFT JOIN commission_history h ON h.id = (
     SELECT id FROM commission_history WHERE user_id = u.id AND effective_from <= ?
     ORDER BY effective_from DESC LIMIT 1
   )
 `;
-const settingsUser = (row: SettingsUserRow) => ({ ...row, isActive: row.isActive === 1 });
+const settingsUser = (row: SettingsUserRow) => ({
+  ...row,
+  isActive: row.isActive === 1,
+  hasLogin: row.hasLogin === 1,
+});
 
 interface CustomerSummary {
   id: string;
@@ -92,8 +108,8 @@ interface BillFields {
   createdAt: string;
   approvedAt: string | null;
   approvedBy: string | null;
-  cancelledAt: string | null;
-  cancelReason: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
 }
 
 type BillRow = BillFields & CustomerColumns & { images: string };
@@ -544,7 +560,7 @@ export class AdminRepository {
       ...cancelledAppointments.results.map(({ cancelledAt, ...row }) =>
         ({ id: row.id, kind: 'appointment' as const, appointment: appointmentFromRow(row), cancelledAt })),
       ...cancelledBills.results.map(({ cancelledAt, reason, ...row }) =>
-        ({ id: row.id, kind: 'bill' as const, bill: billFromRow(row), cancelledAt, reason })),
+        ({ id: row.id, kind: 'bill' as const, bill: billFromRow({ ...row, cancelledAt }), cancelledAt, reason })),
     ];
     const key = (row: typeof cancelled[number]) => [row.cancelledAt, row.kind, row.id];
     cancelled.sort((a, b) => {

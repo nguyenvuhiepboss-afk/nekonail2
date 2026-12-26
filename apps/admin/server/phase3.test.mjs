@@ -65,13 +65,13 @@ test('payroll applies the rate on each bill date and rounds each bill before sum
 });
 
 test('account invitations normalize the address and record one event on retries', async (t) => {
-  const { api, sqlite } = setup(t);
+  const { api, sqlite } = setup(t, { defaultStaffPassword: 'DefaultStaffPassword#2026' });
   const body = { fullName: 'Quản trị thử', email: '  TEST@EXAMPLE.INVALID  ', role: 'admin' };
   const created = await api('/users', 'POST', body, 'invite');
   assert.equal(created.status, 201);
   assert.equal(created.data.email, 'test@example.invalid');
   assert.equal((await api('/users', 'POST', body, 'invite')).data.id, created.data.id);
-  assert.equal((await api('/users', 'POST', { ...body, role: 'staff' }, 'invite')).error.code, 'KEY_REUSED');
+  assert.equal((await api('/users', 'POST', { ...body, role: 'staff', username: 'staff.retry' }, 'invite')).error.code, 'KEY_REUSED');
   assert.equal((await api('/users', 'POST', body, 'another-key')).error.code, 'EMAIL_EXISTS');
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'user.create'").get().n, 1);
   assert.equal(sqlite.prepare('SELECT identity_sub FROM users WHERE id = ?').get(created.data.id).identity_sub, null);

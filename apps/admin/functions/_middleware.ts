@@ -11,6 +11,7 @@ interface Env {
   APP_ENV?: string;
   // TEMPORARY (Preview only): only honored below 15 when APP_ENV === 'preview'. Restore to 15 before Production.
   PASSWORD_MIN_LENGTH?: string;
+  DEFAULT_STAFF_PASSWORD?: string;
   PREVIEW_BILL_IMAGES?: R2Bucket;
   BILL_IMAGE_BACKEND?: string;
   DRIVE_BILL_FOLDER_ID?: string;
@@ -47,6 +48,11 @@ export const onRequest: PagesFunction<Env> = ({ request, env, next }) => {
     request,
     env.DB,
     () => next(),
-    { phase2, images: phase2 ? previewImageStore(env) : undefined, minPasswordLength },
+    {
+      phase2,
+      images: phase2 ? previewImageStore(env) : undefined,
+      minPasswordLength,
+      defaultStaffPassword: env.DEFAULT_STAFF_PASSWORD,
+    },
   );
 };
