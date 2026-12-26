@@ -25,7 +25,7 @@ import { useFormAction } from './useFormAction';
 const permission = {
   admin: 'Lịch hẹn, bill và duyệt/hủy bill, báo cáo, lương, khách hàng, cài đặt.',
   staff:
-    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ; SĐT khách bị che (vd 093xxx8907); bill chỉ xem bill đã duyệt, chờ duyệt và đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); ẩn Cài đặt.',
+    'Xem doanh thu của mình; lịch hẹn từ ngày mai về quá khứ; SĐT khách bị che (vd 093xxx8907); bill chỉ xem bill đã duyệt, chờ duyệt và đã hủy của mình (kèm lý do hủy); báo cáo chỉ hiện Doanh số và Lương của mình (ẩn Khách hàng); ẩn Cài đặt; tự đổi mật khẩu của mình.',
 };
 
 const staffDialogTitles = {
@@ -48,6 +48,8 @@ export default function Settings({
 }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [staffDialog, setStaffDialog] = useState<{ user: User; action: StaffDialog }>();
+  const [localAccountRevision, setLocalAccountRevision] = useState(0);
+  const setAccountRevisionSafe = () => setLocalAccountRevision((value) => value + 1);
 
   function accounts(users: (User & { commissionRateBp?: number | null })[], reload?: () => void) {
     const writable = reload && actions;
@@ -111,7 +113,7 @@ export default function Settings({
       />
       <AuditHistory session={session} />
       {session ? (
-        <Phase3Query key={accountRevision} load={getUsers} session={session} missing={
+        <Phase3Query key={`${accountRevision}:${localAccountRevision}`} load={getUsers} session={session} missing={
           <>
             <div className="section-head"><h2>Tài khoản đang đăng nhập</h2></div>
             <AccountList users={[session.user]} />
@@ -131,17 +133,36 @@ export default function Settings({
                 <Field label="Email"><input type="email" defaultValue={staffDialog.user.email} /></Field>
               )}
               <p className="note">Tính năng lưu thông tin nhân viên chưa khả dụng.</p>
+              <button className="secondary full" type="button" onClick={() => setStaffDialog(undefined)}>
+                Quay lại
+              </button>
             </>
+          ) : staffDialog.action === 'reset' ? (
+            <ResetStaffPasswordForm
+              user={staffDialog.user}
+              demo={!!demo}
+              onBack={() => setStaffDialog(undefined)}
+              onConfirm={async (username) => {
+                if (actions) {
+                  await actions.resetStaffPassword(staffDialog.user.id, username);
+                  setAccountRevisionSafe();
+                  notify(`Đã đặt lại mật khẩu của ${staffDialog.user.fullName} về mật khẩu mặc định.`);
+                } else {
+                  notify('Đã đặt lại mật khẩu mẫu về mật khẩu mặc định.');
+                }
+                setStaffDialog(undefined);
+              }}
+            />
           ) : (
-            <p className="account-dialog-copy">
-              {staffDialog.action === 'reset'
-                ? 'Tính năng đặt lại mật khẩu nhân viên chưa khả dụng.'
-                : 'Tính năng xóa tài khoản nhân viên chưa khả dụng.'}
-            </p>
+            <>
+              <p className="account-dialog-copy">
+                Tính năng xóa tài khoản nhân viên chưa khả dụng.
+              </p>
+              <button className="secondary full" type="button" onClick={() => setStaffDialog(undefined)}>
+                Quay lại
+              </button>
+            </>
           )}
-          <button className="secondary full" type="button" onClick={() => setStaffDialog(undefined)}>
-            Quay lại
-          </button>
         </Dialog>
       )}
       <div className="section-head"><h2>Quyền theo vai trò</h2></div>
@@ -193,7 +214,7 @@ function resolveUiMinPasswordLength(): number {
 
 const minPasswordLength = resolveUiMinPasswordLength();
 
-function PasswordForm({ session }: { session: AdminReadSession }) {
+export function PasswordForm({ session }: { session: AdminReadSession }) {
   const action = useFormAction();
 
   return (
@@ -317,6 +338,12 @@ function AccountRow({
               )}
               {user.email && (
                 <><dt>Email</dt><dd>{user.email}</dd></>
+              )}
+              {user.username && (
+                <><dt>Tên đăng nhập</dt><dd>{user.username}</dd></>
+              )}
+              {user.hasLogin !== undefined && (
+                <><dt>Đăng nhập</dt><dd>{user.hasLogin ? 'Đã cấp mật khẩu' : 'Chưa có mật khẩu'}</dd></>
               )}
             </dl>
           </section>
@@ -449,6 +476,8 @@ function CommissionForm({
   );
 }
 
+const staffUsernamePattern = /^[a-z0-9][a-z0-9._-]{2,63}$/;
+
 export function CreateAccount({
   demo, save,
 }: {
@@ -456,9 +485,9 @@ export function CreateAccount({
   save: (body: AccountDraft) => Promise<string | undefined>;
 }) {
   const [role, setRole] = useState<Role>('staff');
-  const action = useFormAction(['name', 'phone', 'email'], {
-    apiFields: { fullName: 'name', phoneRaw: 'phone' },
-    errorCodes: { DUPLICATE_PHONE: 'phone', DUPLICATE_EMAIL: 'email' },
+  const action = useFormAction(['name', 'username', 'phone', 'email'], {
+    apiFields: { fullName: 'name', username: 'username', phoneRaw: 'phone' },
+    errorCodes: { DUPLICATE_PHONE: 'phone', DUPLICATE_EMAIL: 'email', USERNAME_EXISTS: 'username' },
   });
   const isAdmin = role === 'admin';
   return (
@@ -471,6 +500,7 @@ export function CreateAccount({
         const form = event.currentTarget;
         const fields = new FormData(form);
         const name = String(fields.get('name') ?? '').trim();
+        const username = isAdmin ? '' : String(fields.get('username') ?? '').trim().toLowerCase();
         const phoneRaw = isAdmin ? '' : String(fields.get('phone') ?? '').trim();
         const email = isAdmin ? String(fields.get('email') ?? '').trim() : '';
         if (!name) {
@@ -481,11 +511,19 @@ export function CreateAccount({
           action.rejectField(form, 'email', 'Cần email hợp lệ cho tài khoản quản trị.');
           return;
         }
+        if (!isAdmin && !username) {
+          action.rejectField(form, 'username', 'Nhập tên đăng nhập cho nhân viên.');
+          return;
+        }
+        if (!isAdmin && !staffUsernamePattern.test(username)) {
+          action.rejectField(form, 'username', 'Tên đăng nhập dài 3-64 ký tự: chữ thường, số, dấu chấm, gạch dưới, gạch nối.');
+          return;
+        }
         if (!isAdmin && !phoneRaw) {
           action.rejectField(form, 'phone', 'Nhập số điện thoại nhân viên.');
           return;
         }
-        const draft = normalizeAccountDraft({ fullName: name, role, phoneRaw, email });
+        const draft = normalizeAccountDraft({ fullName: name, role, username, phoneRaw, email });
         void action.run(async () => {
           const failure = await save(draft);
           if (failure) action.setError(failure);
@@ -502,18 +540,37 @@ export function CreateAccount({
         />
       </Field>
       {!isAdmin && (
-        <Field label="Số điện thoại" error={action.fieldErrors.phone}>
-          <input
-            name="phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            disabled={action.busy}
-            placeholder="0901 234 567"
-            maxLength={32}
-            required
-          />
-        </Field>
+        <>
+          <Field
+            label="Tên đăng nhập"
+            error={action.fieldErrors.username}
+            hint="3-64 ký tự: chữ thường, số, dấu . _ - (bắt đầu bằng chữ hoặc số)."
+          >
+            <input
+              name="username"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={action.busy}
+              placeholder="vd: linh.nail"
+              maxLength={64}
+              required
+            />
+          </Field>
+          <Field label="Số điện thoại" error={action.fieldErrors.phone}>
+            <input
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              disabled={action.busy}
+              placeholder="0901 234 567"
+              maxLength={32}
+              required
+            />
+          </Field>
+        </>
       )}
       {isAdmin && (
         <Field label="Email đăng nhập" error={action.fieldErrors.email}>
@@ -552,10 +609,94 @@ export function CreateAccount({
         ? 'Tài khoản chỉ tồn tại trong phiên xem này.'
         : isAdmin
           ? 'Tài khoản quản trị cần email hợp lệ.'
-          : 'Nhân viên chỉ cần tên và số điện thoại.'}</p>
+          : 'Mật khẩu ban đầu dùng mật khẩu mặc định do quản trị cấu hình. Nhân viên có thể tự đổi sau khi đăng nhập.'}</p>
       <button className="primary full" type="submit" disabled={action.busy}>
         {action.busy ? 'Đang lưu…' : demo ? 'Tạo tài khoản mẫu' : 'Tạo tài khoản'}
       </button>
+    </form>
+  );
+}
+
+function ResetStaffPasswordForm({
+  user,
+  demo,
+  onBack,
+  onConfirm,
+}: {
+  user: User;
+  demo: boolean;
+  onBack: () => void;
+  onConfirm: (username?: string) => Promise<void>;
+}) {
+  const needsUsername = !user.hasLogin && !user.username;
+  const action = useFormAction(['username'], {
+    apiFields: { username: 'username' },
+    errorCodes: { USERNAME_EXISTS: 'username' },
+  });
+  return (
+    <form
+      noValidate
+      aria-busy={action.busy}
+      onChange={action.onChange}
+      onInvalid={action.onInvalid}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        let username: string | undefined;
+        if (needsUsername) {
+          username = String(new FormData(form).get('username') ?? '').trim().toLowerCase();
+          if (!username) {
+            action.rejectField(form, 'username', 'Nhập tên đăng nhập cho nhân viên.');
+            return;
+          }
+          if (!staffUsernamePattern.test(username)) {
+            action.rejectField(form, 'username', 'Tên đăng nhập dài 3-64 ký tự: chữ thường, số, dấu chấm, gạch dưới, gạch nối.');
+            return;
+          }
+        }
+        void action.run(() => onConfirm(username));
+      }}
+    >
+      <p className="account-dialog-copy">
+        Mật khẩu của <strong>{user.fullName}</strong> sẽ được đặt lại về mật khẩu mặc định của cửa hàng
+        {user.username ? ` (tên đăng nhập: ${user.username})` : ''}. Nhân viên sẽ cần đăng nhập lại và có thể tự đổi mật khẩu mới.
+      </p>
+      {needsUsername && (
+        <Field
+          label="Tên đăng nhập"
+          error={action.fieldErrors.username}
+          hint="Nhân viên này chưa có tên đăng nhập. Đặt 1 lần (3-64 ký tự: chữ thường, số, dấu . _ -)."
+        >
+          <input
+            name="username"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={action.busy}
+            placeholder="vd: linh.nail"
+            maxLength={64}
+            required
+          />
+        </Field>
+      )}
+      {action.error && (
+        <p className="form-error" role="alert">
+          {action.error}
+        </p>
+      )}
+      <div className="appointment-actions">
+        <button className="secondary" type="button" disabled={action.busy} onClick={onBack}>
+          Quay lại
+        </button>
+        <button className="primary" type="submit" disabled={action.busy}>
+          {action.busy
+            ? 'Đang đặt lại…'
+            : demo
+              ? 'Xác nhận đặt lại mẫu'
+              : 'Xác nhận đặt lại'}
+        </button>
+      </div>
     </form>
   );
 }
