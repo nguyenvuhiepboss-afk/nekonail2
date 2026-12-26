@@ -63,9 +63,18 @@ function storeMismatch(): never {
 export async function handleBillImage(
   request: Request, db: AdminDatabase, repository: AdminRepository, store: BillImageStore | undefined,
   billId: string, imageId: string, actor: string, requestId: string, now: Date,
+  actorRole: 'admin' | 'staff' = 'admin',
 ): Promise<Response> {
+  if (request.method === 'PUT' && actorRole !== 'admin') {
+    throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  }
   let image = await repository.findBillImage(billId, imageId, actor, true);
-  if (!image) missing();
+  if (!image) {
+    if (actorRole === 'staff') {
+      throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    }
+    missing();
+  }
   if (!store) throw new ApiProblem(503, 'UNAVAILABLE', 'Chưa cấu hình kho ảnh.');
   const folder = store.folderId ?? null;
   const objectId = (record: typeof image) => folder === null ? record?.previewObjectId : record?.driveFileId;
