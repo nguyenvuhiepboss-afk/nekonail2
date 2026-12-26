@@ -28,7 +28,7 @@ import {
   type User,
 } from './model';
 import Reports, { CustomerHistory } from './Reports';
-import Settings, { CreateAccount } from './Settings';
+import Settings, { CreateAccount, PasswordForm } from './Settings';
 import { Dialog } from './ui';
 import type { Demo } from './useDemo';
 import type { AdminActions } from './useAdminActions';
@@ -53,7 +53,8 @@ type Overlay =
       queue: string[];
       retryPhotos?: ReadonlyMap<string, Blob>;
     }
-  | { type: 'account' };
+  | { type: 'account' }
+  | { type: 'password' };
 
 function Nav({
   current,
@@ -376,6 +377,14 @@ export default function App({
 
   function renderOverlay() {
     if (!overlay) return null;
+    if (overlay.type === 'password') {
+      if (!session) return null;
+      return (
+        <Dialog title="Đổi mật khẩu" onClose={close}>
+          <PasswordForm session={session} />
+        </Dialog>
+      );
+    }
     if (overlay.type === 'account') {
       if (!demo && !live) return null;
       return (
@@ -391,7 +400,13 @@ export default function App({
                 if (failure) return failure;
               }
               close();
-              notify(demo ? 'Đã tạo tài khoản trong bản mẫu.' : 'Đã cấp quyền nội bộ cho tài khoản.');
+              if (demo) {
+                notify('Đã tạo tài khoản trong bản mẫu.');
+              } else if (body.role === 'staff') {
+                notify(`Đã tạo nhân viên ${body.username ?? ''} với mật khẩu mặc định.`.trim());
+              } else {
+                notify('Đã cấp quyền nội bộ cho tài khoản.');
+              }
               return undefined;
             }}
           />
@@ -580,6 +595,13 @@ export default function App({
             ) : isStaff && session ? (
               <>
                 <div>Nhân viên · {session.user.fullName}</div>
+                <button
+                  className="secondary full sidebar-logout"
+                  type="button"
+                  onClick={() => setOverlay({ type: 'password' })}
+                >
+                  Đổi mật khẩu
+                </button>
                 <button className="secondary full sidebar-logout" type="button" onClick={session.logout}>
                   Đăng xuất
                 </button>
@@ -596,9 +618,18 @@ export default function App({
             <Brand />
             <div className="topline-actions">
               {isStaff && session && (
-                <button className="secondary topline-logout" type="button" onClick={session.logout}>
-                  Đăng xuất
-                </button>
+                <>
+                  <button
+                    className="secondary topline-logout"
+                    type="button"
+                    onClick={() => setOverlay({ type: 'password' })}
+                  >
+                    Đổi mật khẩu
+                  </button>
+                  <button className="secondary topline-logout" type="button" onClick={session.logout}>
+                    Đăng xuất
+                  </button>
+                </>
               )}
               <span
                 className="avatar"
