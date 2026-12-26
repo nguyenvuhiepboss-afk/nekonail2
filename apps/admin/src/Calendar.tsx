@@ -32,11 +32,12 @@ interface CalendarProps {
   choosingBill: boolean;
   demo: boolean;
   canCreateBill?: boolean;
+  maxBillDay?: string;
   editing?: {
     addDay: (day: string) => void;
     save: (draft: AppointmentDraft) => Promise<void> | void;
-    edit: (appointment: AppointmentRow) => void;
-    cancel: (appointment: AppointmentRow) => void;
+    edit?: (appointment: AppointmentRow) => void;
+    cancel?: (appointment: AppointmentRow) => void;
     notify: (message: string) => void;
   };
   bill: (appointment: AppointmentRow) => void;
@@ -50,6 +51,7 @@ export default function Calendar({
   choosingBill,
   demo,
   canCreateBill,
+  maxBillDay,
   editing,
   bill,
 }: CalendarProps) {
@@ -249,27 +251,31 @@ export default function Calendar({
                           <span>Tiền cọc</span>
                           <strong>{money(row.depositVnd)}</strong>
                         </p>
-                        {editing && (
+                        {(editing?.edit || editing?.cancel) && (
                           <div className="appointment-actions">
-                            <button
-                              className="secondary"
-                              type="button"
-                              onClick={() => editing.edit(row)}
-                              disabled={!!row.billId}
-                            >
-                              Sửa lịch
-                            </button>
-                            <button
-                              className="secondary cancel-appointment"
-                              type="button"
-                              onClick={() => editing.cancel(row)}
-                              disabled={!!row.billId}
-                            >
-                              Hủy lịch
-                            </button>
+                            {editing.edit && (
+                              <button
+                                className="secondary"
+                                type="button"
+                                onClick={() => editing.edit!(row)}
+                                disabled={!!row.billId}
+                              >
+                                Sửa lịch
+                              </button>
+                            )}
+                            {editing.cancel && (
+                              <button
+                                className="secondary cancel-appointment"
+                                type="button"
+                                onClick={() => editing.cancel!(row)}
+                                disabled={!!row.billId}
+                              >
+                                Hủy lịch
+                              </button>
+                            )}
                           </div>
                         )}
-                        {(allowBill || row.billId) && (
+                        {((allowBill && (!maxBillDay || row.appointmentDate <= maxBillDay)) || row.billId) && (
                           <button
                             className="select-customer"
                             type="button"

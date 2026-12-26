@@ -295,8 +295,19 @@ export class AdminRepository {
     return shapePage(results, limit, (row) => ['users', 'id', row.id], settingsUser);
   }
 
-  async getAppointment(id: string, options?: { maskPhones?: boolean }): Promise<Appointment | null> {
-    const row = await this.db.prepare(appointmentSelect + ' WHERE a.id = ?').bind(id).first<AppointmentRow>();
+  async getAppointment(
+    id: string,
+    options?: { maskPhones?: boolean; staffScope?: { actorId: string; maxDate: string } },
+  ): Promise<Appointment | null> {
+    const conditions = ['a.id = ?'];
+    const values: SqlValue[] = [id];
+    if (options?.staffScope) {
+      conditions.push('(a.appointment_date <= ? OR a.created_by = ?)');
+      values.push(options.staffScope.maxDate, options.staffScope.actorId);
+    }
+    const row = await this.db.prepare(`${appointmentSelect} WHERE ${conditions.join(' AND ')}`)
+      .bind(...values)
+      .first<AppointmentRow>();
     return row && appointmentFromRow(row, options?.maskPhones);
   }
 
@@ -343,12 +354,21 @@ export class AdminRepository {
   }
 
   async listAppointments(
-    filter: PageFilter & { q?: string; maskPhones?: boolean; searchPhone?: boolean } = {},
+    filter: PageFilter & {
+      q?: string;
+      maskPhones?: boolean;
+      searchPhone?: boolean;
+      staffScope?: { actorId: string; maxDate: string };
+    } = {},
   ): Promise<Page<Appointment>> {
     const limit = pageLimit(filter.limit);
     const conditions = ["a.status = 'active'"];
     const values: SqlValue[] = [];
     dateRange('a.appointment_date', filter, conditions, values);
+    if (filter.staffScope) {
+      conditions.push('(a.appointment_date <= ? OR a.created_by = ?)');
+      values.push(filter.staffScope.maxDate, filter.staffScope.actorId);
+    }
     const name = normalizeName(filter.q ?? '');
     if (name) {
       if (filter.searchPhone === false) {

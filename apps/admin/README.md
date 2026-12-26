@@ -45,10 +45,10 @@ npm test
 
 1. **Hôm nay (`src/Home.tsx`):**
    - Thống kê doanh thu hôm nay, số lịch hẹn hôm nay (bấm vào mở thẳng tab **Lịch hẹn** ở ngày hôm nay) và số bill chờ duyệt (bấm vào mở danh sách bill chờ duyệt).
-   - Thao tác nhanh: Admin có **Thêm lịch hẹn** và **Ghi bill mới**; Nhân viên chỉ có **Ghi bill mới**.
+   - Thao tác nhanh: cả Admin và Nhân viên đều có **Thêm lịch hẹn** và **Ghi bill mới**.
 2. **Lịch hẹn (`src/Calendar.tsx`):**
    - Admin xem tất cả ngày, tìm kiếm theo tên/SĐT, thêm ngày hẹn, tạo lịch nhanh, sửa lịch, hủy lịch và bấm **Ghi bill / Xem bill**.
-   - Nhân viên chỉ xem được lịch từ **ngày mai về quá khứ** (theo giờ `Asia/Ho_Chi_Minh`), SĐT khách bị che dạng `093xxx8907` (và chặn dò theo số điện thoại), ẩn toàn bộ nút thêm/sửa/hủy lịch và chỉ bấm được **Ghi bill** hoặc **Xem bill**.
+   - Nhân viên thêm được lịch hẹn và khách mới (tạo lịch nhanh, thêm ngày hẹn), xem được lịch từ **ngày mai về quá khứ** (theo giờ `Asia/Ho_Chi_Minh`) cùng lịch tương lai do chính mình tạo, SĐT khách bị che dạng `093xxx8907` (và chặn dò theo số điện thoại), ẩn nút sửa/hủy lịch và bấm được **Ghi bill** (với lịch `<= ngày mai`) hoặc **Xem bill**.
 3. **Bill (`src/Bills.tsx`):**
    - Lọc theo ngày/tuần/tháng/tất cả, theo trạng thái (`Tất cả`, `Chờ duyệt`, `Đã duyệt`, **`Bill đã hủy`**) và theo nhân viên (chỉ Admin).
    - **Ghi bill:** gắn vào lịch hẹn đang hoạt động, đính kèm tối đa 5 ảnh (`JPEG`/`WebP`/`PNG`, nén phía trình duyệt tối đa 1600px). Nhân viên ghi được bill cho chính mình trên lịch `<= ngày mai` (trạng thái `pending`) và tự tải/tải lại ảnh cho bill `pending` của mình.

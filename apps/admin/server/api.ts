@@ -170,11 +170,13 @@ export async function handleAdminRequest(
       if (q && q.length > 200) return error(422, 'VALIDATION', 'Từ khóa quá dài.');
       if (isStaff) {
         const tomorrow = addDays(businessClock(options.now?.() ?? new Date()).day, 1);
-        if (filter.from !== undefined && filter.from > tomorrow) {
-          return jsonData({ items: [], nextCursor: null });
-        }
-        const to = filter.to !== undefined && filter.to < tomorrow ? filter.to : tomorrow;
-        return jsonData(await repository.listAppointments({ ...filter, to, q, maskPhones: true, searchPhone: false }));
+        return jsonData(await repository.listAppointments({
+          ...filter,
+          q,
+          maskPhones: true,
+          searchPhone: false,
+          staffScope: { actorId: user.id, maxDate: tomorrow },
+        }));
       }
       return jsonData(await repository.listAppointments({ ...filter, q }));
     }
