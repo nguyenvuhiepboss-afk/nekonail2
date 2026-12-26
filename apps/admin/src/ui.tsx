@@ -1,8 +1,11 @@
 import {
+  cloneElement,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
   type InputHTMLAttributes,
 } from 'react';
@@ -92,15 +95,44 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Field({
   label,
   children,
+  error,
+  hint,
 }: {
   label: string;
-  children: ReactNode;
+  children: ReactElement<{
+    id?: string;
+    'aria-invalid'?: boolean;
+    'aria-describedby'?: string;
+  }>;
+  error?: string;
+  hint?: ReactNode;
 }) {
+  const generatedId = useId();
+  const id = children.props.id ?? generatedId;
+  const description = [
+    children.props['aria-describedby'],
+    hint && `${id}-hint`,
+    error && `${id}-error`,
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
-    </label>
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      {cloneElement(children, {
+        id,
+        'aria-invalid': error ? true : children.props['aria-invalid'],
+        'aria-describedby': description || undefined,
+      })}
+      {error && (
+        <p className="field-error" id={`${id}-error`} role="alert">
+          <strong>Lỗi:</strong> <span>{error}</span>
+        </p>
+      )}
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
+    </div>
   );
 }
 

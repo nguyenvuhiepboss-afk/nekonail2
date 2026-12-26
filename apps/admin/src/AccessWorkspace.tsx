@@ -11,7 +11,7 @@ import {
   type StaffMember,
   type WorkspaceData,
 } from './adminApi';
-import type { AppointmentRow, User } from './model';
+import type { AppointmentRow, BillRow, User } from './model';
 import { localDay } from './model';
 import { useAdminActions } from './useAdminActions';
 
@@ -96,8 +96,8 @@ export default function AccessWorkspace() {
       const revision = ++refreshRequest.current;
       void (async () => {
         try {
-          const user = await getAdmin(signal);
-          const [staff, firstAppointments] = await Promise.all([
+          const [user, staff, firstAppointments] = await Promise.all([
+            getAdmin(signal),
             getStaff(signal).catch((error: unknown) => {
               if (error instanceof ApiError && [404, 405].includes(error.status))
                 return undefined;
@@ -204,6 +204,17 @@ export default function AccessWorkspace() {
     });
   }
 
+  function showSavedBill(row: BillRow, signal: AbortSignal) {
+    setStatus((current) => {
+      if (current.kind !== 'ready' || current.signal !== signal || signal.aborted) return current;
+      const exists = current.data.bills.some((bill) => bill.id === row.id);
+      const bills = exists
+        ? current.data.bills.map((bill) => (bill.id === row.id ? row : bill))
+        : [row, ...current.data.bills];
+      return { ...current, data: { ...current.data, bills } };
+    });
+  }
+
   useEffect(() => {
     if (status.kind === 'error' || status.kind === 'logoutFailed') {
       sessionHeading.current?.focus();
@@ -220,6 +231,7 @@ export default function AccessWorkspace() {
         refresh={refresh}
         retryRefresh={retryRefresh}
         showSavedAppointment={showSavedAppointment}
+        showSavedBill={showSavedBill}
       />
     );
   }
@@ -299,6 +311,7 @@ function ReadyWorkspace({
   refresh,
   retryRefresh,
   showSavedAppointment,
+  showSavedBill,
 }: {
   status: Extract<Status, { kind: 'ready' }>;
   logout: () => void;
@@ -306,12 +319,14 @@ function ReadyWorkspace({
   refresh: () => Promise<WorkspaceData | undefined>;
   retryRefresh: () => void;
   showSavedAppointment: (row: AppointmentRow, signal: AbortSignal) => void;
+  showSavedBill: (row: BillRow, signal: AbortSignal) => void;
 }) {
   const actions = useAdminActions({
     signal: status.signal,
     refresh,
     revoke,
     showSavedAppointment: (row) => showSavedAppointment(row, status.signal),
+    showSavedBill: (row) => showSavedBill(row, status.signal),
   });
   useEffect(() => {
     const date = status.data.today?.date;
