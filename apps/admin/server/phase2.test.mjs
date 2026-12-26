@@ -220,7 +220,8 @@ test('image paths enforce session, record links, file signatures and size', asyn
   assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, null)).status, 401);
   for (const actor of ['u1', 'demo-locked']) assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, actor)).status, 403);
   assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, 'u2')).error.code, 'IMAGE_MISSING');
-  assert.equal((await api('/bills/b2/images/i2', 'PUT', Buffer.from('invalid'), 'staff-put', 'u2')).status, 403);
+  assert.equal((await api('/bills/b2/images/i2', 'PUT', Buffer.from('invalid'), 'staff-other-put', 'u1')).status, 403);
+  assert.equal((await api('/bills/b2/images/i2', 'PUT', Buffer.from('invalid'), 'staff-own-bad', 'u2')).status, 415);
   assert.equal((await api('/bills/b1/images/i1')).status, 404);
   assert.equal((await api('/bills/b2/images/i1')).error.code, 'IMAGE_MISSING');
   assert.equal((await api('/bills/b2/images/i2', 'PUT', Buffer.from('invalid'), 'bad')).status, 415);

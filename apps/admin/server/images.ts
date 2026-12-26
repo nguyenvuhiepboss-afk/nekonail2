@@ -65,9 +65,6 @@ export async function handleBillImage(
   billId: string, imageId: string, actor: string, requestId: string, now: Date,
   actorRole: 'admin' | 'staff' = 'admin',
 ): Promise<Response> {
-  if (request.method === 'PUT' && actorRole !== 'admin') {
-    throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
-  }
   let image = await repository.findBillImage(billId, imageId, actor, true);
   if (!image) {
     if (actorRole === 'staff') {
@@ -110,9 +107,10 @@ export async function handleBillImage(
         mime_type = ?, size_bytes = ?, state = 'uploading'
       WHERE id = ? AND bill_id = ? AND preview_object_id IS NULL AND drive_file_id IS NULL AND state <> 'ready'
         AND EXISTS (SELECT 1 FROM bills WHERE id = ? AND status = 'pending')
-        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)
+        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0
+          AND (role = 'admin' OR (role = 'staff' AND EXISTS (SELECT 1 FROM bills WHERE id = ? AND staff_id = ? AND status = 'pending'))))
       RETURNING id
-    `).bind(reservation, folder, hash, key, mime, bytes.byteLength, imageId, billId, billId, actor).first();
+    `).bind(reservation, folder, hash, key, mime, bytes.byteLength, imageId, billId, billId, actor, billId, actor).first();
     createdReservation = claimed !== null;
     image = await repository.findBillImage(billId, imageId, actor, true);
   }
@@ -140,8 +138,9 @@ export async function handleBillImage(
       UPDATE bill_images SET state = 'ready', drive_file_id = ?, uploaded_at = ?
       WHERE id = ? AND bill_id = ? AND ${column} = ? AND upload_digest = ? AND state <> 'ready'
         AND EXISTS (SELECT 1 FROM bills WHERE id = ? AND status = 'pending')
-        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)
-    `).bind(folder === null ? 'preview:' + id : id, now.toISOString(), imageId, billId, id, hash, billId, actor),
+        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0
+          AND (role = 'admin' OR (role = 'staff' AND EXISTS (SELECT 1 FROM bills WHERE id = ? AND staff_id = ? AND status = 'pending'))))
+    `).bind(folder === null ? 'preview:' + id : id, now.toISOString(), imageId, billId, id, hash, billId, actor, billId, actor),
     db.prepare(`
       INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, request_id, change_summary)
       SELECT ?, ?, 'bill.image.ready', 'bill_image', id, ?,

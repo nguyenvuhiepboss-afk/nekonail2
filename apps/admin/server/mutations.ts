@@ -19,6 +19,7 @@ const preservesAdmin = `(role <> 'admin' OR is_active = 0 OR is_service_account 
   OR (coalesce(?, role) = 'admin' AND coalesce(?, is_active) = 1)
   OR EXISTS (SELECT 1 FROM users other WHERE other.id <> users.id AND other.role = 'admin' AND other.is_active = 1 AND other.is_service_account = 0))`;
 const activeAdmin = "EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND is_active = 1)";
+const activeWriter = "EXISTS (SELECT 1 FROM users WHERE id = ? AND role IN ('admin', 'staff') AND is_active = 1 AND is_service_account = 0)";
 const ownAttempt = 'EXISTS (SELECT 1 FROM mutation_keys WHERE id = ?)';
 const auditSnapshots: Record<Entity, string> = {
   appointment: `SELECT json_object('appointmentDate', appointment_date, 'appointmentTime', appointment_time,
@@ -64,15 +65,17 @@ export class AdminMutations {
   private async execute(
     operation: string, entity: Entity, target: string, resultId: string, payload: unknown,
     eligibility: Query, write: (attemptId: string) => Query[], after?: (attemptId: string) => Query[],
+    allowStaff = false,
   ) {
     const attempt = crypto.randomUUID();
     const hash = await digest(new TextEncoder().encode(JSON.stringify(payload)));
     const [condition, ...conditionParams] = eligibility;
     const snapshot = auditSnapshots[entity];
+    const actorGuard = allowStaff ? activeWriter : activeAdmin;
     const statements: Query[] = [
       [`INSERT INTO mutation_keys (id, actor_id, operation, target_key, request_key, payload_hash, result_id, audit_before)
         SELECT ?, ?, ?, ?, ?, ?, ?, (${snapshot})
-        WHERE ` + activeAdmin + ' AND (' + condition + `)
+        WHERE ` + actorGuard + ' AND (' + condition + `)
         ON CONFLICT(actor_id, operation, target_key, request_key) DO NOTHING`,
       attempt, this.actor, operation, target, this.key, hash, resultId, resultId, this.actor, ...conditionParams],
       ...write(attempt),
@@ -183,15 +186,17 @@ export class AdminMutations {
     changed(row.billId ?? undefined);
   }
 
-  async createBill(input: NewBill) {
+  async createBill(input: NewBill, actorRole: 'admin' | 'staff' = 'admin') {
     const id = crypto.randomUUID();
     const uploadKeys = JSON.stringify(input.uploadKeys);
+    const isStaff = actorRole === 'staff';
     const result = await this.execute('bill.create', 'bill', input.appointmentId, id, input, [
       `EXISTS (SELECT 1 FROM appointments WHERE id = ? AND status = 'active' AND deposit_vnd <= ?)
        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0)
+       AND (? = 0 OR ? = ?)
        AND NOT EXISTS (SELECT 1 FROM bills WHERE appointment_id = ? AND status IN ('pending', 'approved'))
        AND NOT EXISTS (SELECT 1 FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)))`,
-      input.appointmentId, input.totalAmountVnd, input.staffId, input.appointmentId, uploadKeys,
+      input.appointmentId, input.totalAmountVnd, input.staffId, Number(isStaff), input.staffId, this.actor, input.appointmentId, uploadKeys,
     ], (attempt) => [
       [`INSERT INTO bills (id, appointment_id, staff_id, business_date, total_amount_vnd, payment_method, created_by)
         SELECT ?, ?, ?, ?, ?, ?, ? WHERE ` + ownAttempt,
@@ -200,8 +205,8 @@ export class AdminMutations {
       [`INSERT INTO bill_images (id, bill_id, upload_key, sort_order, uploaded_by)
         SELECT lower(hex(randomblob(16))), ?, value, key, ? FROM json_each(?) WHERE ` + ownAttempt,
       id, this.actor, uploadKeys, attempt],
-    ]);
-    if (result) return this.billResult(result, 201);
+    ], isStaff);
+    if (result) return this.billResult(result, 201, isStaff);
 
     const appointment = await this.repository.getAppointment(input.appointmentId);
     if (!appointment) missing();
@@ -215,6 +220,9 @@ export class AdminMutations {
       });
     }
     if (!(await this.query(['SELECT id FROM users WHERE id = ? AND is_active = 1 AND is_service_account = 0', input.staffId]).first())) invalid('staffId');
+    if (isStaff && input.staffId !== this.actor) {
+      throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    }
     if (await this.query([`SELECT id FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)) LIMIT 1`,
       uploadKeys]).first()) reused();
     changed();
@@ -429,8 +437,11 @@ export class AdminMutations {
     return Response.json({ data: await this.repository.getAppointment(result.id) }, { status: result.replayed ? 200 : status });
   }
 
-  private async billResult(result: { id: string; replayed: boolean }, status = 200) {
-    return Response.json({ data: await this.repository.getBill(result.id) }, { status: result.replayed ? 200 : status });
+  private async billResult(result: { id: string; replayed: boolean }, status = 200, isStaff = false) {
+    return Response.json(
+      { data: await this.repository.getBill(result.id, isStaff ? { staffId: this.actor, maskPhones: true } : undefined) },
+      { status: result.replayed ? 200 : status },
+    );
   }
 }
 

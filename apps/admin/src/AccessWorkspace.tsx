@@ -56,7 +56,13 @@ export default function AccessWorkspace() {
       if (revision === refreshRequest.current) {
         setStatus((current) =>
           current.kind === 'ready'
-            ? { ...current, data, staff, complete: true, refreshState: undefined }
+            ? {
+                ...current,
+                data,
+                staff: isAdmin.current ? staff : [{ id: current.user.id, fullName: current.user.fullName }],
+                complete: true,
+                refreshState: undefined,
+              }
             : current,
         );
       }
@@ -109,7 +115,7 @@ export default function AccessWorkspace() {
                   return undefined;
                 throw error;
               })
-            : undefined;
+            : [{ id: user.id, fullName: user.fullName }];
           if (signal.aborted) return;
           phase2.current = isAdmin.current ? staff !== undefined : true;
           function open(data: WorkspaceData, complete: boolean) {
@@ -222,7 +228,11 @@ export default function AccessWorkspace() {
               ? { ...appointment, billId: null, staffId: null, staffName: null }
               : appointment,
           )
-        : current.data.appointments;
+        : current.data.appointments.map((appointment) =>
+            appointment.id === row.appointmentId
+              ? { ...appointment, billId: row.id, staffId: row.staffId, staffName: row.staffName }
+              : appointment,
+          );
       return { ...current, data: { ...current.data, bills, appointments } };
     });
   }

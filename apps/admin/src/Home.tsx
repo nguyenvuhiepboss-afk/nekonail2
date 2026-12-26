@@ -74,11 +74,15 @@ export default function Home({
             caption={`${summary?.approvedCount ?? approved.length} bill đã duyệt`}
             featured
           />
-          <Metric
-            label="Lịch hẹn hôm nay"
-            value={summary?.activeCount ?? scheduled.length}
-            caption={`${upcoming.length} lịch sắp tới`}
-          />
+          <button
+            className="card metric home-pending-metric"
+            type="button"
+            onClick={showCalendar}
+          >
+            <span className="label">Lịch hẹn hôm nay</span>
+            <strong>{summary?.activeCount ?? scheduled.length}</strong>
+            <small>{upcoming.length} lịch sắp tới</small>
+          </button>
           <button
             className="card metric home-pending-metric"
             type="button"
@@ -90,16 +94,18 @@ export default function Home({
           </button>
         </div>
       )}
-      {addAppointment && (
+      {(addAppointment || chooseBill) && (
         <>
           <div className="section-head">
             <h2>Thao tác nhanh</h2>
           </div>
           <div className="quick">
-            <button className="primary" type="button" onClick={addAppointment}>
-              <Icon name="plus" />
-              <span>Thêm lịch hẹn</span>
-            </button>
+            {addAppointment && (
+              <button className="primary" type="button" onClick={addAppointment}>
+                <Icon name="plus" />
+                <span>Thêm lịch hẹn</span>
+              </button>
+            )}
             {chooseBill && (
               <button className="secondary" type="button" onClick={chooseBill}>
                 <Icon name="bill" />
