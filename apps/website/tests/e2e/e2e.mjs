@@ -82,7 +82,6 @@ const BRAND_ROUTES = [
   '/cam-nang/',
   '/cam-nang/hoc-nail-tu-so-0/',
   '/cam-nang/mot-bo-mong-mot-cau-chuyen/',
-  '/cam-nang/son-gel-va-phu-gel/',
   '/en/hanoi-nail-salon/',
   '/ko/hanoi-nail-salon/',
   '/ja/hanoi-nail-salon/',
