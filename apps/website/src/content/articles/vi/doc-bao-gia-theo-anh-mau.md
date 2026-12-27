@@ -35,4 +35,4 @@ Bắt đầu từ dòng sơn hoặc dịch vụ nền. Sau đó, đếm từng n
 
 Gửi ảnh mẫu và ảnh tay hiện tại, rồi ghi rõ phần bạn muốn giữ nguyên và phần sẵn sàng đổi. Nhờ tiệm đọc lại các mục dự kiến, gồm phần nền, họa tiết, phụ kiện và xử lý gel cũ nếu cần. Hỏi tổng phí cho đúng phương án đang trao đổi.
 
-Bạn có thể đọc thêm [phân biệt sơn gel và trải gel móng thật](/cam-nang/son-gel-va-phu-gel/) để hiểu tên các mục trong [bảng giá dịch vụ](/lam-nail-chua-boc/).
+Bạn có thể xem chi tiết từng mục trong [bảng giá dịch vụ](/lam-nail-chua-boc/) trước khi nhắn tiệm.
