@@ -3,21 +3,21 @@ slug: "mau-son-khac-anh"
 locale: "vi"
 intentId: "mau-son-khac-anh"
 title: "Vì sao màu sơn móng lên tay khác ảnh mẫu?"
-description: "Ảnh nail trên mạng thường qua chỉnh sáng, Photoshop hoặc tạo bằng AI. Xem mức giống thực tế khoảng 70-90% và cách thử màu trực tiếp để chọn đúng tông."
+description: "Ảnh nail trên mạng thường qua chỉnh sáng, Photoshop hoặc tạo bằng AI. Xem mức giống thực tế khoảng 70-90% và cách thử màu trực tiếp mỗi ngón tại tiệm."
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-21"
-updatedAt: "2026-12-27"
+updatedAt: "2026-12-28"
 coverImage: "../../../assets/images/articles/mau-son-khac-anh.webp"
 coverAlt: "Cùng bộ móng đen bạc và ánh nhũ trong vùng sáng dịu"
 coverCaption: "Bộ đen, bạc và nhũ của Neko trong vùng sáng dịu."
 sources: ["https://www.instagram.com/p/DfztUIFkYdB/"]
 targetPath: "/lam-nail-chua-boc/"
-cta: {"intro":"Mang theo ảnh mẫu bạn thích và hẹn ghé tiệm để xem màu trên da tay thật trước khi chọn tông phù hợp nhất.","label":"Đặt lịch ghé tiệm thử màu","href":"/lien-he/#booking","id":"nn14_primary","intent":"contact"}
+cta: {"intro":"Mang theo ảnh mẫu bạn thích và hẹn ghé tiệm để xem màu hoặc sơn thử trực tiếp lên từng ngón tay trước khi làm.","label":"Đặt lịch ghé tiệm thử màu","href":"/lien-he/#booking","id":"nn14_primary","intent":"contact"}
 status: "published"
 ---
 
-Màu sơn móng khi làm lên tay thường mang tính tương đối so với ảnh tham khảo trên mạng. Ngoài ánh sáng và góc chụp, ảnh Photoshop hay ảnh tạo bằng AI cũng tạo khoảng cách rõ với chất liệu thật. Cách chắc ăn nhất để chọn đúng tông là ghé tiệm thử màu trực tiếp trên da tay mình.
+Màu sơn móng khi làm lên tay thường mang tính tương đối so với ảnh tham khảo trên mạng. Ngoài ánh sáng và góc chụp, ảnh Photoshop hay ảnh tạo bằng AI cũng tạo khoảng cách rõ với chất liệu thật. Cách chắc ăn nhất để chọn đúng tông là ghé tiệm thử màu trực tiếp trên tay mình.
 
 ## Màu sơn móng và mẫu ngoài đời có giống y hệt ảnh trên mạng không?
 
@@ -42,6 +42,6 @@ Ngoài ánh sáng và góc chụp, nhiều ảnh video trên mạng chụp bàn 
 
 ## Làm sao để chọn đúng màu và gu thay vì nhắn hỏi dài?
 
-Thay vì trao đổi nhiều qua tin nhắn rất mất thời gian cho cả hai bên, cách dễ nhất là đặt lịch ghé tiệm trực tiếp. Bạn có thể cho thợ xem ảnh mẫu đang thích, nhìn da tay thật và thử màu ngay tại bàn trước khi làm.
+Thay vì trao đổi nhiều qua tin nhắn rất mất thời gian cho cả hai bên, cách dễ nhất là đặt lịch ghé tiệm trực tiếp. Với khách chọn sơn trơn hoặc còn phân vân, thợ sẽ sơn thử bảng màu thẳng lên tay, mỗi ngón một màu để dễ nhìn nhất.
 
-Khi mang ảnh đến tiệm, hãy chọn sẵn một ảnh làm mốc chính và nói rõ điều bạn thích nhất trong ảnh đó: sắc màu, độ trong hay ánh nhũ. Nếu đang phân vân giữa sơn trong và sơn che phủ, xem thêm [cách chọn sơn thạch trong hay che phủ](/cam-nang/son-thach-trong-hay-che-phu/).
+Phần lớn khách hiện đã hiểu làn da mình nên chỉ cần mang sẵn một ảnh mẫu làm mốc chính rồi nói rõ điều bạn thích nhất: sắc màu, độ trong hay ánh nhũ. Nếu đang phân vân giữa sơn trong và sơn che phủ, xem thêm [cách chọn sơn thạch trong hay che phủ](/cam-nang/son-thach-trong-hay-che-phu/).
