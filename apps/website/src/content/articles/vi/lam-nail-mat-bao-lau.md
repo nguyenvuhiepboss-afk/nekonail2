@@ -2,25 +2,26 @@
 slug: "lam-nail-mat-bao-lau"
 locale: "vi"
 intentId: "lam-nail-mat-bao-lau"
-title: "Làm nail mất bao lâu? Cách hỏi giờ xong"
-description: "Thời gian làm nail tùy mẫu, tình trạng móng và lịch tiệm. Xem cách gửi ảnh, báo còn gel cũ và hỏi giờ có thể rời Neko Nail nếu bạn có việc tiếp theo."
+title: "Làm nail mất bao lâu? Cách tính thời gian trước khi hẹn"
+description: "Làm nail mất bao lâu tùy mẫu và việc có cần tháo gel cũ hay không. Xem cách báo giờ đến và giờ cần rời tiệm khi đặt lịch ở Neko Nail Chùa Bộc."
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-22"
+updatedAt: "2026-12-28"
 coverImage: "../../../assets/images/articles/lam-nail-mat-bao-lau.webp"
 coverAlt: "Ảnh một mẫu nail thật bên cạnh hai tình huống móng mộc và còn gel cũ"
 coverCaption: "Một ảnh mẫu từ Neko đặt cạnh hai tình huống giả định để hỏi giờ xong."
 sources: ["https://nekonail.vn/terms-of-service/", "https://nekonail.vn/lam-nail-chua-boc/"]
 targetPath: "/lam-nail-chua-boc/"
-cta: {"intro": "Nếu có việc sau buổi làm, gửi mẫu, tình trạng gel cũ và giờ bạn cần rời tiệm để Neko ước tính thời gian.", "label": "Hỏi giờ có thể làm xong", "href": "/lien-he/#booking", "id": "nn12_primary", "intent": "contact"}
+cta: {"intro": "Khi nhắn hẹn ghé Neko, bạn cho tiệm biết khung giờ rảnh và giờ cần rời đi. Nếu còn gel cũ, nhớ báo để tiệm tính cả bước xử lý.", "label": "Hỏi khung giờ ghé Neko", "href": "/lien-he/#profiles-title", "id": "nn12_primary", "intent": "contact"}
 status: "published"
 ---
 
 Thời gian làm nail tùy mẫu, tình trạng móng và lịch làm việc của tiệm. Nếu có cuộc hẹn sau đó, hãy gửi ảnh mẫu, báo tay đang để mộc hay còn gel và nêu giờ cần rời tiệm. Neko có thể dựa vào thông tin đó để trao đổi giờ dự kiến.
 
-## Cùng một mẫu, vì sao cần báo có lớp gel cũ?
+## Làm một bộ nail mất bao lâu nếu còn gel cũ?
 
-Cùng một mẫu hồng thạch, người đang để móng mộc có thể hỏi thẳng về thời gian làm mẫu. Người còn gel từ lần trước cần hỏi thêm xem có bước xử lý lớp cũ hay không. Gửi ảnh tay hiện tại để tiệm xem cùng ảnh mẫu trước khi ước tính.
+Cùng một mẫu, móng còn gel cũ có thể cần thêm thời gian để xử lý lớp sơn trước khi làm bộ mới. Khi hỏi lịch, hãy nói rõ tay đang để mộc hay còn gel và mẫu có nhiều chi tiết không. Neko sẽ dựa vào đó để ước tính giờ xong.
 
 | Tình trạng | Hỏi thêm trước khi xếp lịch |
 | --- | --- |
@@ -36,4 +37,4 @@ Gửi cả giờ muốn đến lẫn giờ cần rời tiệm. Giờ bắt đầ
 
 > Em muốn ghé lúc 14 giờ và cần rời tiệm trước 16 giờ để đi đón bạn. Tay em còn gel cũ. Với mẫu trong ảnh, tiệm xem giúp em khung đó có đủ không ạ?
 
-Đọc thêm [các mốc để trao đổi trong buổi làm nail](/cam-nang/quy-trinh-lam-nail-tai-tiem/) nếu bạn muốn xem dáng và màu trước khi chốt tại tiệm.
+Nếu đây là lần đầu ghé tiệm, xem [những gì cần chuẩn bị trước buổi làm nail](/cam-nang/lan-dau-di-lam-nail/). Bạn cũng có thể đọc [các mốc trao đổi trong buổi làm nail](/cam-nang/quy-trinh-lam-nail-tai-tiem/) để biết khi nào nên góp ý về dáng và màu.
