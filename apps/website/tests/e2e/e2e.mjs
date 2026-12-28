@@ -1105,8 +1105,13 @@ async function main() {
         assert.equal(matches.length, 1, `${route} expected 1 GTM script, got ${matches.length}`);
         const inlineMatch = html.match(/<script>([\s\S]*?window\.dataLayer[\s\S]*?)<\/script>/);
         assert.ok(inlineMatch, `${route} missing GTM inline init script`);
-        const expectedHash = `'sha256-${crypto.createHash('sha256').update(inlineMatch[1], 'utf8').digest('base64')}'`;
-        assert.ok(scriptSrc.includes(expectedHash), `${route} CSP script-src missing ${expectedHash}`);
+        for (const scriptMatch of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+          const attrs = scriptMatch[1];
+          if (/\bsrc\s*=/.test(attrs)) continue;
+          if (/type\s*=\s*["'](?:application\/ld\+json|application\/json)["']/.test(attrs)) continue;
+          const expectedHash = `'sha256-${crypto.createHash('sha256').update(scriptMatch[2], 'utf8').digest('base64')}'`;
+          assert.ok(scriptSrc.includes(expectedHash), `${route} CSP script-src missing ${expectedHash}`);
+        }
       }
 
       const context = await browser.newContext();
