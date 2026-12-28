@@ -51,5 +51,6 @@ const steps = [
         {steps.map(([step, details]) => <li class="panel"><h3>{step}</h3><p>{details}</p></li>)}
       </ol>
     </section>
+    <slot name="after-steps" />
   </div>
 </BaseLayout>
