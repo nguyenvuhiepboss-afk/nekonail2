@@ -3,24 +3,25 @@ slug: "lan-dau-di-lam-nail"
 locale: "vi"
 intentId: "lan-dau-di-lam-nail"
 title: "Lần đầu đi làm nail cần chuẩn bị những gì?"
-description: "Lưu ảnh mẫu, ghi lại tình trạng móng và chọn khung giờ trước lần đầu đi làm nail. Xem checklist dễ dùng và cách nhắn Neko Nail để hỏi lịch ở Chùa Bộc."
+description: "Lần đầu đi làm nail? Lưu ảnh mẫu, chọn độ dài, báo nếu còn gel cũ và xem cách đặt lịch ghé Neko Nail Chùa Bộc để thử màu trên tay."
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-21"
+updatedAt: "2026-12-28"
 coverImage: "../../../assets/images/articles/lan-dau-di-lam-nail.webp"
 coverAlt: "Đôi tay được xem dáng móng tại Neko Nail"
 coverCaption: "Khoảnh khắc xem dáng móng tại Neko trước khi lên màu."
 sources: ["https://www.instagram.com/p/Dg7KOSTtcUO/"]
 targetPath: "/lam-nail-chua-boc/"
-cta: {"intro":"Lần đầu làm nail, bạn có thể gửi mẫu mình thích và khung giờ muốn ghé để hỏi Neko nên chuẩn bị gì.","label":"Nhắn Neko trước buổi làm đầu tiên","href":"/lien-he/#booking","id":"nn01_primary","intent":"contact"}
+cta: {"intro":"Nếu chưa chốt màu, bạn có thể hẹn ghé Neko, mang theo ảnh đã lưu và thử màu trên tay trước khi chọn.","label":"Hẹn buổi làm nail đầu tiên","href":"/lien-he/#profiles-title","id":"nn01_primary","intent":"contact"}
 status: "published"
 ---
 
 Lần đầu đi làm nail, hãy lưu một ảnh mẫu, nhớ mình muốn giữ móng dài đến đâu và báo trước nếu còn gel cũ. Chọn một khung giờ bạn có thể đến. Nếu có việc ngay sau buổi hẹn, nói luôn giờ bạn cần rời tiệm để dễ sắp lịch.
 
-## Nên chuẩn bị gì trước khi đi?
+## Lần đầu làm nail cần chuẩn bị gì?
 
-Lưu ảnh rõ phần mặt móng, chụp thêm tay mình dưới ánh sáng dễ nhìn nếu móng đang có gel hoặc bạn muốn giữ độ dài. Chọn sẵn chi tiết bạn thích nhất trong ảnh. Một dòng ghi chú như “em thích nền hồng trong” giúp tiệm tập trung tư vấn đúng phần bạn muốn.
+Trước lần đầu làm nail, hãy lưu một ảnh mẫu rõ và chọn độ dài bạn thấy tiện. Nếu tay còn gel cũ, báo tiệm khi hỏi lịch. Bạn có thể ghi một chi tiết mình thích, như nền hồng trong, rồi mang ảnh đến để thử màu trên tay.
 
 | Tự chọn trước | Trao đổi với tiệm |
 | --- | --- |
@@ -28,7 +29,7 @@ Lưu ảnh rõ phần mặt móng, chụp thêm tay mình dưới ánh sáng d�
 | Độ dài bạn thấy tiện hằng ngày | Có thể giữ độ dài khi chỉnh dáng không? |
 | Khung giờ rảnh và giờ cần rời tiệm | Lịch nào phù hợp và buổi làm có bước xử lý gel cũ không? |
 
-Bạn có thể tham khảo [cách chọn mẫu cho móng thật ngắn](/cam-nang/mau-nail-mong-that-ngan/) nếu còn phân vân về độ dài.
+Bạn có thể tham khảo [cách chọn mẫu cho móng thật ngắn](/cam-nang/mau-nail-mong-that-ngan/) nếu còn phân vân về độ dài. Nếu có việc sau buổi hẹn, xem [cách hỏi thời gian làm nail](/cam-nang/lam-nail-mat-bao-lau/) để xếp lịch dễ hơn.
 
 ## Nhắn gì để tiệm dễ tư vấn và xác nhận lịch?
 
