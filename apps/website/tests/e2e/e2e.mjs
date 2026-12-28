@@ -80,6 +80,7 @@ const BRAND_ROUTES = [
   ...Object.values(COURSE_ROUTES),
   '/lien-he/',
   '/cam-nang/',
+  '/cam-nang/trang/2/',
   '/cam-nang/hoc-nail-tu-so-0/',
   '/cam-nang/mot-bo-mong-mot-cau-chuyen/',
   '/en/hanoi-nail-salon/',
@@ -604,6 +605,13 @@ async function main() {
         assert.ok(h1Text && h1Text.trim().length > 0, `${route} missing H1 with JS off`);
       }
 
+      // Blog pagination without JS: 15 items on page 1, navigate to page 2
+      await page.goto(`${baseUrl}/cam-nang/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(await page.locator('.blog-card').count(), 15, 'Expected 15 blog cards on /cam-nang/ with JS off');
+      await page.locator('[data-blog-pagination] a[href="/cam-nang/trang/2/"]').first().click();
+      await page.waitForURL('**/cam-nang/trang/2/');
+      assert.ok((await page.locator('.blog-card').count()) >= 1, 'Expected articles on /cam-nang/trang/2/ with JS off');
+
       await context.close();
       return 'Home, pricing (17 HTML rows), booking fallback (3 channels), EN/KO/JA, courses, contact, blog navigation all verified with JS disabled';
     });
@@ -881,6 +889,65 @@ async function main() {
 
       await context.close();
       return 'Gallery filter (6 looks), price filter (4 groups / 17 rows), price lightbox, and copy address clipboard verified';
+    });
+
+    await runCheck('5c. Blog pagination & newest-first order', 'Blog shows 15 newest articles on page 1, paginates to page 2, and filters across all published posts', async () => {
+      const snapshotRes = await fetch(`${baseUrl}/data/articles.json`);
+      assert.equal(snapshotRes.status, 200);
+      const snapshot = await snapshotRes.json();
+      const expectedSlugs = snapshot.articles.map(article => article.slug);
+      assert.ok(expectedSlugs.length > 15, `Expected > 15 published articles to verify pagination, got ${expectedSlugs.length}`);
+
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const page = await context.newPage();
+        const cspViolations = [];
+        page.on('pageerror', err => cspViolations.push(err.message));
+        await page.addInitScript(() => {
+          window.blogCspViolations = [];
+          document.addEventListener('securitypolicyviolation', event => {
+            window.blogCspViolations.push(`${event.effectiveDirective}: ${event.blockedURI}`);
+          });
+        });
+
+        await page.goto(`${baseUrl}/cam-nang/`, { waitUntil: 'domcontentloaded' });
+        await page.locator('[data-blog-list] [data-filters]:not([hidden])').waitFor();
+
+        const page1Hrefs = await page.locator('.blog-card h3 a').evaluateAll(links => links.map(el => el.getAttribute('href')));
+        assert.equal(page1Hrefs.length, 15, `Expected 15 cards on page 1, got ${page1Hrefs.length}`);
+        assert.deepEqual(page1Hrefs, expectedSlugs.slice(0, 15).map(slug => `/cam-nang/${slug}/`));
+        assert.equal(await page.locator('link[rel="next"]').getAttribute('href'), `${SITE_ORIGIN}/cam-nang/trang/2/`);
+        assert.equal(await page.locator('[data-blog-pagination] [aria-current="page"]').textContent(), '1');
+
+        await page.locator('[data-blog-pagination] a[href="/cam-nang/trang/2/"]').first().click();
+        await page.waitForURL(`${baseUrl}/cam-nang/trang/2/`);
+        const page2Hrefs = await page.locator('.blog-card h3 a').evaluateAll(links => links.map(el => el.getAttribute('href')));
+        assert.deepEqual(page2Hrefs, expectedSlugs.slice(15, 30).map(slug => `/cam-nang/${slug}/`));
+        assert.equal(await page.locator('link[rel="prev"]').getAttribute('href'), `${SITE_ORIGIN}/cam-nang/`);
+
+        // Category filter from page 1 searches across all pages (including Học nail)
+        await page.goto(`${baseUrl}/cam-nang/`, { waitUntil: 'domcontentloaded' });
+        await page.locator('[data-blog-list] [data-filters]:not([hidden])').waitFor();
+        for (const category of ['Mẫu nail', 'Chăm sóc móng', 'Học nail']) {
+          const expectedCategorySlugs = snapshot.articles
+            .filter(article => article.category === category)
+            .slice(0, 15)
+            .map(article => `/cam-nang/${article.slug}/`);
+          await page.locator(`[data-blog-list] button[data-filter="${category}"]`).click();
+          const actualHrefs = await page.locator('.blog-card h3 a').evaluateAll(links => links.map(el => el.getAttribute('href')));
+          assert.deepEqual(actualHrefs, expectedCategorySlugs, `Category ${category} order/items mismatch`);
+        }
+
+        await page.locator('[data-blog-list] button[data-filter="all"]').click();
+        const restoredHrefs = await page.locator('.blog-card h3 a').evaluateAll(links => links.map(el => el.getAttribute('href')));
+        assert.deepEqual(restoredHrefs, expectedSlugs.slice(0, 15).map(slug => `/cam-nang/${slug}/`));
+
+        const runtimeViolations = await page.evaluate(() => window.blogCspViolations);
+        assert.deepEqual([...cspViolations, ...runtimeViolations], []);
+        return `Verified 15/page split (${expectedSlugs.length} posts), newest-first ordering, page 2 navigation, and category filters`;
+      } finally {
+        await context.close();
+      }
     });
 
     // 6. SEO / GEO / Agent Readiness

@@ -1,0 +1,335 @@
+---
+import { getImage } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ArticleCard from './ArticleCard.astro';
+import Breadcrumbs from './Breadcrumbs.astro';
+import FilterBar from './FilterBar.astro';
+import { articleUrl, blogPageUrl, ROUTES } from '../data/routes';
+import { getCopy } from '../i18n';
+import { articleCover, BLOG_PAGE_SIZE, paginateArticles } from '../lib/articles';
+
+interface Props {
+  articles: readonly CollectionEntry<'articles'>[];
+  currentPage: number;
+}
+
+const { articles, currentPage } = Astro.props;
+const categories = ['Mẫu nail', 'Chăm sóc móng', 'Học nail'] as const;
+const options = [{ value: 'all', label: 'Tất cả' }, ...categories.map(category => ({ value: category, label: category }))];
+const pagination = paginateArticles(articles, currentPage, BLOG_PAGE_SIZE);
+const { items, totalItems, totalPages, page: safePage } = pagination;
+
+const pageCopy = getCopy('vi').pages.blog;
+const pathname = blogPageUrl(safePage);
+const prevHref = safePage > 1 ? blogPageUrl(safePage - 1) : undefined;
+const nextHref = safePage < totalPages ? blogPageUrl(safePage + 1) : undefined;
+const title = safePage === 1
+  ? pageCopy.title
+  : `Cẩm nang Neko Nail - Trang ${safePage} | Mẫu móng, chăm sóc và học nail`;
+const description = safePage === 1
+  ? pageCopy.description
+  : `Trang ${safePage}/${totalPages} cẩm nang Neko Nail về mẫu móng Hàn - Nhật, chăm sóc móng và học nail từ đầu.`;
+const breadcrumbs = safePage === 1
+  ? [{ label: 'Trang chủ', href: '/' }, { label: 'Cẩm nang' }]
+  : [{ label: 'Trang chủ', href: '/' }, { label: 'Cẩm nang', href: ROUTES.blog }, { label: `Trang ${safePage}` }];
+
+function getPageItems(current: number, total: number): (number | 'ellipsis')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1].filter(p => p >= 1 && p <= total));
+  const sorted = [...pages].sort((a, b) => a - b);
+  const result: (number | 'ellipsis')[] = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) result.push('ellipsis');
+    result.push(sorted[i]);
+  }
+  return result;
+}
+
+const pageItems = getPageItems(safePage, totalPages);
+
+const catalogArticles = await Promise.all(articles.map(async ({ data }) => {
+  const rawCover = articleCover(data);
+  let coverSrc: string | undefined;
+  let coverWidth = 520;
+  let coverHeight = 350;
+
+  if (typeof rawCover === 'string') {
+    coverSrc = rawCover;
+  } else if (rawCover) {
+    const optimized = await getImage({ src: rawCover, width: 520, format: 'webp' });
+    coverSrc = optimized.src;
+    coverWidth = typeof optimized.attributes.width === 'number' ? optimized.attributes.width : 520;
+    coverHeight = typeof optimized.attributes.height === 'number' ? optimized.attributes.height : 350;
+  }
+
+  return {
+    slug: data.slug,
+    locale: data.locale,
+    title: data.title,
+    description: data.description,
+    category: data.category,
+    href: articleUrl(data.slug),
+    coverSrc,
+    coverAlt: data.coverAlt,
+    coverWidth,
+    coverHeight,
+  };
+}));
+
+const catalogPayload = {
+  blogRootUrl: ROUTES.blog,
+  pageSize: BLOG_PAGE_SIZE,
+  initialPage: safePage,
+  totalPages,
+  articles: catalogArticles,
+};
+---
+<BaseLayout
+  title={title}
+  description={description}
+  pathname={pathname}
+  prevHref={prevHref}
+  nextHref={nextHref}
+  breadcrumbs={breadcrumbs}
+>
+  <div class="wrap">
+    <Breadcrumbs locale="vi" items={breadcrumbs} />
+    <header class="page-head">
+      <h1>{pageCopy.h1}</h1>
+      <p>Chuyện về chất liệu, so sánh dịch vụ làm móng và gợi ý học nail cho người mới tại Neko Nail Chùa Bộc.</p>
+    </header>
+    {articles.length > 0 ? (
+      <div data-blog-list>
+        <FilterBar options={options} label="Lọc bài viết theo chủ đề" clientControlled />
+        <div class="blog-grid three-columns" data-blog-grid>
+          {items.map(entry => <ArticleCard entry={entry} />)}
+        </div>
+        <p data-blog-empty hidden>Chưa có bài viết nào trong chủ đề này.</p>
+        <nav class="pagination" aria-label="Phân trang Cẩm nang" data-blog-pagination hidden={totalPages <= 1}>
+          <p class="pagination-info" data-pagination-info>Trang {safePage} / {totalPages} · {totalItems} bài viết</p>
+          <div class="pagination-links" data-pagination-links>
+            {prevHref && <a class="btn btn-outline" href={prevHref} rel="prev">← Trang trước</a>}
+            {pageItems.map(item => item === 'ellipsis'
+              ? <span class="pagination-ellipsis" aria-hidden="true">...</span>
+              : <a
+                  class={item === safePage ? 'btn btn-primary' : 'btn btn-outline'}
+                  href={blogPageUrl(item)}
+                  aria-current={item === safePage ? 'page' : undefined}
+                >{item}</a>)}
+            {nextHref && <a class="btn btn-outline" href={nextHref} rel="next">Trang sau →</a>}
+          </div>
+        </nav>
+        <script type="application/json" data-blog-catalog set:html={JSON.stringify(catalogPayload).replaceAll('<', '\\u003c')} />
+      </div>
+    ) : <p>Cẩm nang sẽ được cập nhật khi có bài mới.</p>}
+    <div class="page-end"></div>
+  </div>
+</BaseLayout>
+
+<script>
+  interface CatalogArticle {
+    slug: string;
+    locale: string;
+    title: string;
+    description: string;
+    category: string;
+    href: string;
+    coverSrc?: string;
+    coverAlt: string;
+    coverWidth: number;
+    coverHeight: number;
+  }
+
+  interface BlogCatalogPayload {
+    blogRootUrl: string;
+    pageSize: number;
+    initialPage: number;
+    totalPages: number;
+    articles: CatalogArticle[];
+  }
+
+  function buildPageItems(current: number, total: number): (number | 'ellipsis')[] {
+    if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+    const pages = new Set([1, total, current - 1, current, current + 1].filter(p => p >= 1 && p <= total));
+    const sorted = [...pages].sort((a, b) => a - b);
+    const result: (number | 'ellipsis')[] = [];
+    for (let i = 0; i < sorted.length; i += 1) {
+      if (i > 0 && sorted[i] - sorted[i - 1] > 1) result.push('ellipsis');
+      result.push(sorted[i]);
+    }
+    return result;
+  }
+
+  function createArticleCard(article: CatalogArticle): HTMLElement {
+    const card = document.createElement('article');
+    card.className = 'blog-card panel';
+    card.dataset.filterItem = article.category;
+    card.lang = article.locale;
+
+    if (article.coverSrc) {
+      const img = document.createElement('img');
+      img.src = article.coverSrc;
+      img.alt = article.coverAlt;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.width = article.coverWidth;
+      img.height = article.coverHeight;
+      card.appendChild(img);
+    }
+
+    const eyebrow = document.createElement('p');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = article.category;
+    card.appendChild(eyebrow);
+
+    const heading = document.createElement('h3');
+    const link = document.createElement('a');
+    link.className = 'text-link';
+    link.href = article.href;
+    const titleSpan = document.createElement('span');
+    const parts = article.title.split(/\b(0)\b/);
+    parts.forEach((part, index) => {
+      if (index % 2 === 1) {
+        const num = document.createElement('span');
+        num.className = 'num';
+        num.textContent = part;
+        titleSpan.appendChild(num);
+      } else if (part.length > 0) {
+        titleSpan.appendChild(document.createTextNode(part));
+      }
+    });
+    link.appendChild(titleSpan);
+    heading.appendChild(link);
+    card.appendChild(heading);
+
+    const desc = document.createElement('p');
+    desc.textContent = article.description;
+    card.appendChild(desc);
+
+    return card;
+  }
+
+  for (const container of document.querySelectorAll<HTMLElement>('[data-blog-list]')) {
+    const filterBar = container.querySelector<HTMLElement>('[data-filters]');
+    const grid = container.querySelector<HTMLElement>('[data-blog-grid]');
+    const emptyState = container.querySelector<HTMLElement>('[data-blog-empty]');
+    const pagination = container.querySelector<HTMLElement>('[data-blog-pagination]');
+    const paginationInfo = container.querySelector<HTMLElement>('[data-pagination-info]');
+    const paginationLinks = container.querySelector<HTMLElement>('[data-pagination-links]');
+    const catalogScript = container.querySelector<HTMLScriptElement>('script[data-blog-catalog]');
+    if (!filterBar || !grid || !pagination || !paginationInfo || !paginationLinks || !catalogScript?.textContent) {
+      continue;
+    }
+
+    let catalog: BlogCatalogPayload;
+    try {
+      catalog = JSON.parse(catalogScript.textContent) as BlogCatalogPayload;
+    } catch {
+      continue;
+    }
+
+    const filterButtons = [...filterBar.querySelectorAll<HTMLButtonElement>('button[data-filter]')];
+    const initialGridNodes = [...grid.children];
+    const initialInfoText = paginationInfo.textContent ?? '';
+    const initialPaginationNodes = [...paginationLinks.children];
+    const initialPaginationHidden = pagination.hidden;
+
+    filterBar.hidden = false;
+
+    const renderFilteredPage = (category: string, targetPage: number, shouldScroll = false) => {
+      const filtered = catalog.articles.filter(item => item.category === category);
+      const totalItems = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / catalog.pageSize));
+      const safePage = Math.min(Math.max(1, targetPage), totalPages);
+      const start = (safePage - 1) * catalog.pageSize;
+      const slice = filtered.slice(start, start + catalog.pageSize);
+
+      if (slice.length === 0) {
+        grid.replaceChildren();
+        grid.hidden = true;
+        if (emptyState) emptyState.hidden = false;
+        pagination.hidden = true;
+        return;
+      }
+
+      grid.hidden = false;
+      if (emptyState) emptyState.hidden = true;
+      grid.replaceChildren(...slice.map(createArticleCard));
+
+      if (totalPages <= 1) {
+        pagination.hidden = true;
+      } else {
+        pagination.hidden = false;
+        paginationInfo.textContent = `Trang ${safePage} / ${totalPages} · ${totalItems} bài viết`;
+        const buttons: HTMLElement[] = [];
+
+        if (safePage > 1) {
+          const prevBtn = document.createElement('button');
+          prevBtn.type = 'button';
+          prevBtn.className = 'btn btn-outline';
+          prevBtn.textContent = '← Trang trước';
+          prevBtn.addEventListener('click', () => renderFilteredPage(category, safePage - 1, true));
+          buttons.push(prevBtn);
+        }
+
+        for (const item of buildPageItems(safePage, totalPages)) {
+          if (item === 'ellipsis') {
+            const dots = document.createElement('span');
+            dots.className = 'pagination-ellipsis';
+            dots.setAttribute('aria-hidden', 'true');
+            dots.textContent = '...';
+            buttons.push(dots);
+          } else {
+            const pageBtn = document.createElement('button');
+            pageBtn.type = 'button';
+            pageBtn.className = item === safePage ? 'btn btn-primary' : 'btn btn-outline';
+            pageBtn.textContent = String(item);
+            if (item === safePage) pageBtn.setAttribute('aria-current', 'page');
+            pageBtn.addEventListener('click', () => renderFilteredPage(category, item, true));
+            buttons.push(pageBtn);
+          }
+        }
+
+        if (safePage < totalPages) {
+          const nextBtn = document.createElement('button');
+          nextBtn.type = 'button';
+          nextBtn.className = 'btn btn-outline';
+          nextBtn.textContent = 'Trang sau →';
+          nextBtn.addEventListener('click', () => renderFilteredPage(category, safePage + 1, true));
+          buttons.push(nextBtn);
+        }
+
+        paginationLinks.replaceChildren(...buttons);
+      }
+
+      if (shouldScroll) {
+        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
+    filterBar.addEventListener('click', event => {
+      const selected = (event.target as Element).closest<HTMLButtonElement>('button[data-filter]');
+      if (!selected) return;
+
+      const filter = selected.dataset.filter ?? 'all';
+      for (const btn of filterButtons) btn.setAttribute('aria-pressed', String(btn === selected));
+
+      if (filter === 'all') {
+        if (catalog.initialPage > 1) {
+          window.location.assign(catalog.blogRootUrl);
+          return;
+        }
+        grid.hidden = false;
+        if (emptyState) emptyState.hidden = true;
+        grid.replaceChildren(...initialGridNodes);
+        pagination.hidden = initialPaginationHidden;
+        paginationInfo.textContent = initialInfoText;
+        paginationLinks.replaceChildren(...initialPaginationNodes);
+        return;
+      }
+
+      renderFilteredPage(filter, 1);
+    });
+  }
+</script>

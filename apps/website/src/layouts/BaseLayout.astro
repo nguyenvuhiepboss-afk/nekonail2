@@ -23,6 +23,8 @@ interface Props {
   description: string;
   locale?: Locale;
   pathname?: string;
+  prevHref?: string;
+  nextHref?: string;
   breadcrumbs?: readonly { label: string; href?: string }[];
   article?: PublicArticleSummary;
   noindex?: boolean;
@@ -31,7 +33,7 @@ interface Props {
   socialImage?: string;
 }
 const {
-  title, description, locale = 'vi', pathname = Astro.url.pathname, breadcrumbs = [],
+  title, description, locale = 'vi', pathname = Astro.url.pathname, prevHref, nextHref, breadcrumbs = [],
   article, noindex = false, withCourseDialog = false, withLookPreviews = false,
   socialImage = lookImages.hero.src,
 } = Astro.props;
@@ -126,6 +128,8 @@ const graph = {
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    {!noindex && prevHref && <link rel="prev" href={absoluteUrl(prevHref)} />}
+    {!noindex && nextHref && <link rel="next" href={absoluteUrl(nextHref)} />}
     {getHreflangForPath(pathname).map(alternate => <link rel="alternate" hreflang={alternate.hreflang} href={alternate.href} />)}
     {pathname === '/' && <link rel="ai-catalog" href="/.well-known/ai-catalog.json" />}
     <meta property="og:site_name" content={STUDIO_INFO.name} />
