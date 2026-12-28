@@ -70,6 +70,10 @@ export function articleUrl(slug: string): string {
   return `${ROUTES.blog}${slug}/`;
 }
 
+export function blogPageUrl(page: number): string {
+  return page <= 1 ? ROUTES.blog : `${ROUTES.blog}trang/${page}/`;
+}
+
 export function getHreflangForPath(pathname: string): readonly HreflangAlternate[] {
   const normalized = pathname.endsWith('/') ? pathname : `${pathname}/`;
   if (SALON_CLUSTER_PATHS.has(normalized)) return SALON_HREFLANG_ALTERNATES;

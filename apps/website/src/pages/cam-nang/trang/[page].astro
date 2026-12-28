@@ -1,0 +1,28 @@
+---
+import type { GetStaticPaths } from 'astro';
+import BlogListPage from '../../../components/BlogListPage.astro';
+import { BLOG_PAGE_SIZE, publishedArticles } from '../../../lib/articles';
+
+export const getStaticPaths = (async () => {
+  const articles = await publishedArticles();
+  const totalPages = Math.ceil(articles.length / BLOG_PAGE_SIZE);
+  const paths = [];
+
+  for (let page = 2; page <= totalPages; page += 1) {
+    paths.push({
+      params: { page: String(page) },
+      props: { articles, currentPage: page },
+    });
+  }
+
+  return paths;
+}) satisfies GetStaticPaths;
+
+interface Props {
+  articles: Awaited<ReturnType<typeof publishedArticles>>;
+  currentPage: number;
+}
+
+const { articles, currentPage } = Astro.props;
+---
+<BlogListPage articles={articles} currentPage={currentPage} />

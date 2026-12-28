@@ -115,6 +115,10 @@ dialog .social-links, .channel-fallback .social-links { margin-top: 1rem; }
 .blog-card h3 a { color: var(--ink); font: inherit; }
 .blog-card h3 a:hover { color: var(--accent); }
 .blog-card p:not(.eyebrow) { color: var(--muted); }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.pagination-info { color: var(--muted); font-size: var(--small); font-variant-numeric: lining-nums; }
+.pagination-links { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.pagination-ellipsis { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 44px; color: var(--muted); font-size: var(--small); }
 .article-page { max-width: 48rem; margin-inline: auto; }
 .article-cover img { width: 100%; max-height: 36rem; object-fit: cover; }
 .article-cover figcaption { font-size: var(--small); color: var(--muted); }

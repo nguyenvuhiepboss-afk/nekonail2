@@ -1,6 +1,9 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { GALLERY_LOOKS, HERO_LOOK } from '../data/gallery';
+import { BLOG_PAGE_SIZE, paginateArticles, sortArticlesNewestFirst, type PaginatedResult } from './article-pagination';
 import { lookImages } from './images';
+
+export { BLOG_PAGE_SIZE, paginateArticles, sortArticlesNewestFirst, type PaginatedResult };
 
 export async function publishedArticles() {
   const articles = await getCollection('articles', ({ data }) => data.status === 'published');
@@ -11,10 +14,7 @@ export async function publishedArticles() {
     slugs.add(data.slug);
   }
 
-  return articles.sort((a, b) =>
-    (b.data.publishedAt?.getTime() ?? 0) - (a.data.publishedAt?.getTime() ?? 0)
-    || a.data.slug.localeCompare(b.data.slug),
-  );
+  return sortArticlesNewestFirst(articles);
 }
 
 export function articleLook(data: CollectionEntry<'articles'>['data']) {

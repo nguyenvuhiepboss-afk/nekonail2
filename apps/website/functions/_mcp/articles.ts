@@ -86,12 +86,22 @@ export async function loadPublishedArticles(
   const rawList = Array.isArray(snapshot.articles) ? snapshot.articles : [];
   const articles = rawList.filter(isPublishedRecord);
 
-  // Newest publishedAt first when dates exist.
-  articles.sort((a, b) => {
-    const ta = a.publishedAt ? Date.parse(a.publishedAt) : 0;
-    const tb = b.publishedAt ? Date.parse(b.publishedAt) : 0;
-    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-  });
+  // Newest publishedAt (falling back to updatedAt) first when dates exist.
+  const primaryTime = (article: PublicArticleRecord) => {
+    const raw = article.publishedAt ?? article.updatedAt;
+    const ms = raw ? Date.parse(raw) : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  const secondaryTime = (article: PublicArticleRecord) => {
+    const raw = article.updatedAt ?? article.publishedAt;
+    const ms = raw ? Date.parse(raw) : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  articles.sort((a, b) =>
+    (primaryTime(b) - primaryTime(a))
+    || (secondaryTime(b) - secondaryTime(a))
+    || a.slug.localeCompare(b.slug),
+  );
 
   return {
     available: true,
