@@ -7,11 +7,11 @@ description: "Tìm hiểu nail Nhật - Hàn là gì qua nét trong trẻo, tố
 category: "Mẫu nail"
 author: "Neko Nail"
 publishedAt: "2026-12-28"
-updatedAt: "2026-12-28"
-coverImage: "../../../assets/images/hero-jelly-swirl.webp"
-coverAlt: "Cận cảnh hai bàn tay với móng hồng thạch, vàng hổ phách và hai nét xoắn mảnh"
-coverCaption: "Mẫu màu thạch phối nét xoắn mảnh của Neko Nail, minh họa nét trong trẻo kiểu Hàn - Nhật."
-sources: ["https://www.instagram.com/p/DgZ9Rz4o-7O/?img_index=1"]
+updatedAt: "2026-12-29"
+coverImage: "../../../assets/images/articles/nail-nhat-han-la-gi.webp"
+coverAlt: "Móng ngắn hồng thạch vẽ hoa hồng nhỏ và ánh xà cừ dịu tại Neko Nail"
+coverCaption: "Mẫu móng ngắn hồng thạch phối hoa hồng nhỏ và ánh xà cừ thực hiện tại Neko Nail."
+sources: ["https://www.instagram.com/p/DgNf8Q0mGO7/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro":"Xem các mẫu thật của Neko Nail rồi hẹn ghé tiệm thử màu trực tiếp lên tay để chọn đúng tông hợp ý.","label":"Xem mẫu nail của Neko","href":"/#mau-nail","id":"nhathan_primary","intent":"gallery"}
 status: "published"

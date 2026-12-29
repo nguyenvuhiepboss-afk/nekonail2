@@ -7,10 +7,11 @@ description: "Hai người muốn làm nail cùng bạn ở Hà Nội? Gửi hai
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-22"
+updatedAt: "2026-12-29"
 coverImage: "../../../assets/images/articles/di-lam-nail-cung-ban-ha-noi.webp"
-coverAlt: "Hai mẫu nail thật của Neko, một mẫu hồng thạch và một mẫu họa tiết nhỏ"
-coverCaption: "Hai ảnh bộ móng riêng của Neko để minh họa cách gửi mẫu cho người thứ nhất và người thứ hai."
-sources: ["https://nekonail.vn/terms-of-service/"]
+coverAlt: "Mẫu nail xanh dịu bạc phối chấm bi hồng và hoa trắng mảnh của Neko Nail"
+coverCaption: "Mẫu xanh dịu bạc phối chấm bi hồng và hoa trắng nhỏ thực hiện tại Neko Nail."
+sources: ["https://www.instagram.com/p/Df2VWECo6bb/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro": "Gửi hai mẫu, nếu đã chọn, và khung giờ cả hai cùng rảnh để Neko kiểm tra chỗ.", "label": "Hỏi khung giờ cho hai người", "href": "/lien-he/#booking", "id": "nn05_primary", "intent": "contact"}
 status: "published"

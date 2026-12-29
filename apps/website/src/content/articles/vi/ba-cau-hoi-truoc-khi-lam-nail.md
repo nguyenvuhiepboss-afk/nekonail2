@@ -7,10 +7,11 @@ description: "Trước khi chốt mẫu nail, hãy gửi ảnh móng và hỏi v
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-22"
+updatedAt: "2026-12-29"
 coverImage: "../../../assets/images/articles/ba-cau-hoi-truoc-khi-lam-nail.webp"
-coverAlt: "Ảnh mẫu móng Neko đặt cạnh ba câu hỏi về độ dài, tổng phí và giờ xong"
-coverCaption: "Ảnh bộ móng do Neko thực hiện, kèm ba câu nhắn mẫu để bạn lưu lại."
-sources: ["https://nekonail.vn/terms-of-service/", "https://nekonail.vn/lam-nail-chua-boc/"]
+coverAlt: "Bộ móng hồng thạch trong như cánh hoa điểm xoáy đỏ nhỏ của Neko Nail"
+coverCaption: "Mẫu hồng thạch trong điểm xoáy đỏ nhỏ tại Neko Nail."
+sources: ["https://www.instagram.com/p/Df4vchMo5nW/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro": "Gửi ảnh mẫu để hỏi Neko xem mẫu có hợp độ dài hiện tại, tổng phí dự kiến bao nhiêu và mấy giờ có thể làm xong.", "label": "Nhắn hỏi trước khi chốt mẫu", "href": "/lien-he/#booking", "id": "nn04_primary", "intent": "contact"}
 status: "published"
