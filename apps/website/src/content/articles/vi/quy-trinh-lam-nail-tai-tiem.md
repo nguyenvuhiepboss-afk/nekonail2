@@ -7,10 +7,11 @@ description: "Tìm hiểu các mốc trao đổi khi làm nail tại tiệm, t�
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-21"
-coverImage: "../../../assets/images/articles/lan-dau-di-lam-nail.webp"
-coverAlt: "Đôi tay được xem dáng móng tại góc làm việc của Neko Nail"
-coverCaption: "Một cảnh xem dáng móng tại Neko trước khi lên màu."
-sources: ["https://www.instagram.com/p/Dg7KOSTtcUO/"]
+updatedAt: "2026-12-29"
+coverImage: "../../../assets/images/articles/quy-trinh-lam-nail-tai-tiem.webp"
+coverAlt: "Bộ móng nâu trà loang trong veo bóng mướt của Neko Nail"
+coverCaption: "Mẫu nâu trà loang trong veo thực hiện tại Neko Nail."
+sources: ["https://www.instagram.com/p/DgJR97HIwfZ/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro":"Nếu đang có gel cũ hoặc muốn giữ nguyên độ dài, bạn có thể hỏi trước buổi làm sẽ gồm những bước nào.","label":"Hỏi Neko về các bước làm","href":"/lien-he/#booking","id":"nn11_primary","intent":"contact"}
 status: "published"

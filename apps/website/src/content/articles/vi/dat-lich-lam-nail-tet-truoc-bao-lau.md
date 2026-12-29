@@ -7,11 +7,11 @@ description: "Neko Nail dự kiến nhận lịch Tết đến hết 28 tháng C
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-28"
-updatedAt: "2026-12-28"
-coverImage: "../../../assets/images/look-4-fig-red.webp"
-coverAlt: "Móng đỏ sung trong veo chuyển sắc ombre của Neko Nail"
-coverCaption: "Mẫu đỏ sung trong veo của Neko Nail. Dịp Tết bạn cũng có thể chọn màu khác theo đúng gu mình thích."
-sources: ["https://www.instagram.com/p/DfjO_nlGXPR/?img_index=1"]
+updatedAt: "2026-12-29"
+coverImage: "../../../assets/images/articles/dat-lich-lam-nail-tet-truoc-bao-lau.webp"
+coverAlt: "Mẫu nail đỏ rượu chấm hồng phối xanh rêu và xám thạch của Neko Nail"
+coverCaption: "Mẫu đỏ rượu chấm hồng phối xanh rêu và xám thạch tại Neko Nail. Dịp Tết bạn cũng có thể chọn màu khác theo gu thích."
+sources: ["https://www.instagram.com/p/DgzMnJuoxc8/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro":"Nhắn sớm qua kênh đặt lịch để giữ khung giờ hợp ý trước khi lịch sát Tết nhanh kín.","label":"Đặt lịch làm nail Tết sớm","href":"/lien-he/#booking","id":"tet2027_primary","intent":"contact"}
 status: "published"

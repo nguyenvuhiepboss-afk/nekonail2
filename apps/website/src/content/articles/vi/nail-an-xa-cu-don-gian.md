@@ -7,11 +7,11 @@ description: "Gợi ý chọn mẫu nail ẩn xà cừ đơn giản trên nền 
 category: "Mẫu nail"
 author: "Neko Nail"
 publishedAt: "2026-12-28"
-updatedAt: "2026-12-28"
-coverImage: "../../../assets/images/look-3-pearl-flower.webp"
-coverAlt: "Móng hoa loa kèn trắng trên nền sữa và ánh xà cừ của Neko Nail"
-coverCaption: "Mẫu nền sữa phối hoa trắng và ánh xà cừ dịu mắt của Neko Nail."
-sources: ["https://www.instagram.com/p/DgIRwv8Iydz/?img_index=1"]
+updatedAt: "2026-12-29"
+coverImage: "../../../assets/images/articles/nail-an-xa-cu-don-gian.webp"
+coverAlt: "Móng ngắn ẩn xà cừ ánh hồng tím và họa tiết cánh bướm ánh ngọc của Neko Nail"
+coverCaption: "Mẫu móng ngắn ẩn xà cừ ánh hồng tím phối chi tiết cánh bướm tại Neko Nail."
+sources: ["https://www.instagram.com/p/DgxVmLKo5CC/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro":"Xem thêm các mẫu ánh xà cừ và nền sữa của Neko Nail rồi hẹn ghé tiệm xem bảng màu thật trên tay.","label":"Xem mẫu ánh xà cừ của Neko","href":"/#mau-nail","id":"xacu_primary","intent":"gallery"}
 status: "published"

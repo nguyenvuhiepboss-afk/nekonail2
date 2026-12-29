@@ -7,11 +7,11 @@ description: "Làm nail mất bao lâu tùy mẫu và việc có cần tháo gel
 category: "Chăm sóc móng"
 author: "Neko Nail"
 publishedAt: "2026-12-22"
-updatedAt: "2026-12-28"
+updatedAt: "2026-12-29"
 coverImage: "../../../assets/images/articles/lam-nail-mat-bao-lau.webp"
-coverAlt: "Ảnh một mẫu nail thật bên cạnh hai tình huống móng mộc và còn gel cũ"
-coverCaption: "Một ảnh mẫu từ Neko đặt cạnh hai tình huống giả định để hỏi giờ xong."
-sources: ["https://nekonail.vn/terms-of-service/", "https://nekonail.vn/lam-nail-chua-boc/"]
+coverAlt: "Bộ móng be trong ánh nhũ và kim tuyến đa sắc của Neko Nail"
+coverCaption: "Mẫu be trong ánh nhũ kim tuyến đa sắc thực hiện tại Neko Nail."
+sources: ["https://www.instagram.com/p/Dg5G6jsIykg/"]
 targetPath: "/lam-nail-chua-boc/"
 cta: {"intro": "Khi nhắn hẹn ghé Neko, bạn cho tiệm biết khung giờ rảnh và giờ cần rời đi. Nếu còn gel cũ, nhớ báo để tiệm tính cả bước xử lý.", "label": "Hỏi khung giờ ghé Neko", "href": "/lien-he/#profiles-title", "id": "nn12_primary", "intent": "contact"}
 status: "published"
