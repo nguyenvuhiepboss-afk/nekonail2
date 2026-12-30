@@ -216,9 +216,9 @@ export class AdminMutations {
        AND NOT EXISTS (SELECT 1 FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)))`,
       input.appointmentId, input.totalAmountVnd, input.staffId, Number(isStaff), input.staffId, this.actor, input.appointmentId, uploadKeys,
     ], (attempt) => [
-      [`INSERT INTO bills (id, appointment_id, staff_id, business_date, total_amount_vnd, payment_method, created_by)
-        SELECT ?, ?, ?, ?, ?, ?, ? WHERE ` + ownAttempt,
-      id, input.appointmentId, input.staffId, input.businessDate, input.totalAmountVnd, input.paymentMethod, this.actor, attempt],
+      [`INSERT INTO bills (id, appointment_id, staff_id, business_date, total_amount_vnd, payment_method, created_by, deposit_vnd)
+        SELECT ?, id, ?, ?, ?, ?, ?, deposit_vnd FROM appointments WHERE id = ? AND ` + ownAttempt,
+      id, input.staffId, input.businessDate, input.totalAmountVnd, input.paymentMethod, this.actor, input.appointmentId, attempt],
     ], (attempt) => [
       [`INSERT INTO bill_images (id, bill_id, upload_key, sort_order, uploaded_by)
         SELECT lower(hex(randomblob(16))), ?, value, key, ? FROM json_each(?) WHERE ` + ownAttempt,

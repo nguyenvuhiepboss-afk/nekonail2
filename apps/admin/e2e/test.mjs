@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, devices, webkit } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 
@@ -11,9 +11,15 @@ const options = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMI
 const screens = [['home','Hôm nay','Hôm nay tại Neko'], ['calendar','Lịch hẹn','Lịch của khách'], ['bills','Bill','Bill khách hàng'], ['reports','Báo cáo','Doanh số & lương'], ['settings','Cài đặt','Cài đặt']];
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch(options);
+let iphoneBrowser;
 try {
-  for (const width of [320, 360, 390, 430]) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  if (process.env.E2E_WEBKIT === '1') iphoneBrowser = await webkit.launch();
+  for (const width of [320, 360, 390, 414, 430]) {
+    const useIphone = width === 414 && iphoneBrowser;
+    const engine = useIphone ? iphoneBrowser : browser;
+    const device = devices[useIphone ? 'iPhone 11' : 'Pixel 7'];
+    const viewport = useIphone ? device.viewport : { width, height: 844 };
+    const context = await engine.newContext({ ...device, viewport, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -49,12 +55,30 @@ try {
     await entry.locator('summary').getByText('09:30').waitFor();
     await entry.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
     assert.equal(await dialog.locator('form input').first().getAttribute('name'), 'amount');
-    await dialog.getByRole('textbox', { name: 'Tổng tiền bill (đ)' }).pressSequentially('650');
+    assert.equal(await dialog.getByText('Số tiền đã cọc', { exact: true }).isVisible(), true);
+    const billAmounts = dialog.locator('.bill-amounts');
+    assert.match(await billAmounts.innerText(), /Số tiền đã cọc\s+50[,.]000/);
+    const billTotal = dialog.getByRole('textbox', { name: 'Tổng tiền bill (đ)' });
+    await billTotal.pressSequentially('200');
+    assert.match(await billAmounts.innerText(), /Tổng tiền cần thanh toán\s+150[,.]000/);
+    await billTotal.fill('');
+    await billTotal.pressSequentially('50');
+    assert.match(await billAmounts.innerText(), /Tổng tiền cần thanh toán\s+0/);
+    await billTotal.fill('');
+    await billTotal.pressSequentially('200');
+    const sheetBounds = await dialog.locator('.sheet').boundingBox();
+    const amountBounds = await billAmounts.boundingBox();
+    assert.ok(amountBounds.x >= sheetBounds.x &&
+      amountBounds.x + amountBounds.width <= sheetBounds.x + sheetBounds.width + 1,
+    `${width}px: phần tiền bill nằm trong modal`);
     await dialog.getByLabel('Nhân viên làm').selectOption('u1');
     await dialog.getByLabel('Ảnh trong bill').setInputFiles(new URL('../src/demo-assets/bill-1.webp', import.meta.url).pathname);
     await dialog.getByAltText('Xem trước ảnh 1').waitFor();
     await dialog.getByRole('button', { name: 'Ghi bill mẫu' }).tap();
-    await page.getByRole('button', { name: /#NK-.*Khách đã sửa tên/ }).waitFor();
+    await page.getByRole('button', { name: /#NK-.*Khách đã sửa tên/ }).tap();
+    assert.match(await dialog.locator('.bill-total').innerText(), /Tổng tiền\s+200[,.]000/);
+    assert.match(await billAmounts.innerText(), /Số tiền đã cọc\s+50[,.]000/);
+    assert.match(await billAmounts.innerText(), /Số tiền khách thanh toán thêm\s+150[,.]000/);
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px: 5 màn hình, chạm, lịch, sửa, bill và ảnh giả`);
     await context.close();
@@ -82,4 +106,4 @@ try {
   assert.equal(await page.getByRole('link', { name: 'Đăng nhập' }).getAttribute('href'), '/login');
   console.log('PASS phiên giả lập 401 và liên kết đăng nhập');
   await page.close();
-} finally { await browser.close(); }
+} finally { await Promise.all([browser.close(), iphoneBrowser?.close()]); }

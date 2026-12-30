@@ -103,6 +103,7 @@ interface BillFields {
   staffName: string;
   businessDate: string;
   totalAmountVnd: number;
+  depositVnd: number | null;
   paymentMethod: 'bank_transfer' | 'cash';
   status: 'pending' | 'approved' | 'cancelled';
   createdAt: string;
@@ -163,6 +164,7 @@ const appointmentSelect = `
 const billSelect = `
   SELECT b.id, b.bill_code AS billCode, b.appointment_id AS appointmentId, b.staff_id AS staffId,
     u.full_name AS staffName, b.business_date AS businessDate, b.total_amount_vnd AS totalAmountVnd,
+    coalesce(b.deposit_vnd, CASE WHEN b.status <> 'cancelled' THEN a.deposit_vnd END) AS depositVnd,
     b.payment_method AS paymentMethod, b.status, b.created_at AS createdAt, b.approved_at AS approvedAt,
     b.approved_by AS approvedBy, b.cancelled_at AS cancelledAt, b.cancel_reason AS cancelReason,
     c.id AS customerId, a.customer_name AS customerName,

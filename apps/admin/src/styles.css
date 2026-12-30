@@ -1223,6 +1223,26 @@ small {
   font-size: 22px;
   color: var(--accent);
 }
+.bill-amounts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+}
+.bill-amounts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.bill-amounts dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+  white-space: nowrap;
+}
 .upload-preview {
   display: flex;
   gap: 8px;

@@ -170,6 +170,7 @@ export function useDemo() {
       const bill: Bill = {
         ...values,
         id,
+        depositVnd: appointment.depositVnd,
         billCode: `#NK-${String(current.bills.length + 1).padStart(4, '0')}`,
         status: 'pending',
         createdAt,

@@ -49,6 +49,7 @@ export interface BillImage {
 export interface Bill extends Omit<BillDraft, 'uploadKeys'> {
   id: string;
   billCode: string;
+  depositVnd: number | null;
   status: BillStatus;
   createdAt: string;
   approvedAt: string | null;
@@ -322,6 +323,7 @@ export function demoData(now: Date) {
       staffId: 'u1',
       businessDate: today,
       totalAmountVnd: 500_000,
+      depositVnd: 100_000,
       paymentMethod: 'bank_transfer',
       status: 'approved',
       createdAt: `${today}T02:15:00Z`,
@@ -336,6 +338,7 @@ export function demoData(now: Date) {
       staffId: 'u2',
       businessDate: today,
       totalAmountVnd: 300_000,
+      depositVnd: 0,
       paymentMethod: 'cash',
       status: 'pending',
       createdAt: `${today}T03:45:00Z`,
@@ -350,6 +353,7 @@ export function demoData(now: Date) {
       staffId: 'u1',
       businessDate: today,
       totalAmountVnd: 200_000,
+      depositVnd: 0,
       paymentMethod: 'cash',
       status: 'cancelled',
       createdAt: `${today}T06:15:00Z`,
@@ -366,6 +370,7 @@ export function demoData(now: Date) {
       staffId: 'u1',
       businessDate: yesterday,
       totalAmountVnd: 450_000,
+      depositVnd: 0,
       paymentMethod: 'bank_transfer',
       status: 'pending',
       createdAt: `${yesterday}T07:15:00Z`,

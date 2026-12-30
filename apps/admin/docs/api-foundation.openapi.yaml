@@ -193,7 +193,7 @@ components:
         staffName: { type: [string, 'null'] }
     Bill:
       type: object
-      required: [id, billCode, appointmentId, staffId, staffName, businessDate, totalAmountVnd, paymentMethod, status, createdAt, approvedAt, approvedBy, customer, images]
+      required: [id, billCode, appointmentId, staffId, staffName, businessDate, totalAmountVnd, depositVnd, paymentMethod, status, createdAt, approvedAt, approvedBy, customer, images]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         billCode: { type: string }
@@ -202,6 +202,10 @@ components:
         staffName: { type: string }
         businessDate: { type: string, format: date }
         totalAmountVnd: { type: integer, minimum: 1 }
+        depositVnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: Tiền cọc lưu lúc ghi bill. Bill cũ đã hủy có thể chưa lưu số tiền cọc.
         paymentMethod: { enum: [cash, bank_transfer] }
         status: { enum: [pending, approved, cancelled] }
         createdAt: { type: string, format: date-time }

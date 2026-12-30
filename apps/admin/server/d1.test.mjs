@@ -7,6 +7,7 @@ const migration = new URL('../migrations/0001_admin_foundation.sql', import.meta
 const phase2Migration = new URL('../migrations/0002_admin_workflows.sql', import.meta.url);
 const appointmentNamesMigration = new URL('../migrations/0007_appointment_customer_names.sql', import.meta.url);
 const optionalPhoneMigration = new URL('../migrations/0009_optional_customer_phone.sql', import.meta.url);
+const billDepositMigration = new URL('../migrations/0011_bill_deposit.sql', import.meta.url);
 const fixture = new URL('../fixtures/admin-demo.sql', import.meta.url);
 
 function openDatabase(t) {
@@ -151,12 +152,16 @@ test('appointment reads paginate by date, time and ID and keep same-name custome
 
 test('bill pagination keeps full totals, customer links and private Drive IDs out of DTOs', async (t) => {
   const { AdminRepository } = await import('./d1.ts');
-  const repository = new AdminRepository(binding(openDatabase(t)));
+  const database = openDatabase(t);
+  database.exec(readFileSync(billDepositMigration, 'utf8'));
+  const repository = new AdminRepository(binding(database));
+  assert.equal(database.prepare("SELECT deposit_vnd FROM bills WHERE id = 'b1'").get().deposit_vnd, 70000);
   const page = await repository.listBills({ limit: 1 });
   assert.deepEqual([page.count, page.totalVnd], [2, 690000]);
   const next = await repository.listBills({ limit: 1, cursor: page.nextCursor });
   assert.deepEqual([next.count, next.totalVnd], [2, 690000]);
   assert.equal(next.nextCursor, null);
+  assert.equal(next.items[0].depositVnd, 70000);
   assert.deepEqual(page.items.map((bill) => [bill.id, bill.customer.id]), [['b2', 'c1']]);
   assert.deepEqual(page.items[0].images, [
     { id: 'i1', billId: 'b2', uploadKey: 'demo-upload-1', sortOrder: 0, state: 'ready' },

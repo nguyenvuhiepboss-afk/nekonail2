@@ -533,7 +533,7 @@ function projectBillImage(image: BillImage): BillImage {
   };
 }
 
-function projectBill(bill: Bill, maskPhone: boolean): Bill {
+function projectBill(bill: Bill, maskPhone: boolean): Omit<Bill, 'depositVnd'> {
   return {
     id: bill.id,
     billCode: bill.billCode,

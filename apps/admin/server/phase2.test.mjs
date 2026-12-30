@@ -213,6 +213,31 @@ test('cancellation retains approval history and frees the appointment for replac
   assert.notEqual(replacement.billCode, cancelled.billCode);
 });
 
+test('bill keeps the deposit recorded at creation when its appointment deposit changes', async (t) => {
+  const { api } = setup(t);
+  const { data: appointment } = await api('/appointments', 'POST', {
+    ...booking, depositVnd: 50000,
+  }, 'bill-deposit-appointment');
+  const created = await api('/bills', 'POST', {
+    ...bill, appointmentId: appointment.id, totalAmountVnd: 200000,
+  }, 'bill-deposit-create', 'u1');
+  assert.equal(created.status, 201);
+  assert.equal(created.data.totalAmountVnd, 200000);
+  assert.equal(created.data.depositVnd, 50000);
+
+  const path = '/bills/' + created.data.id;
+  assert.equal((await api(path, 'GET', undefined, undefined, 'u1')).data.depositVnd, 50000);
+  assert.equal((await api(path + '/cancel', 'POST', {}, 'bill-deposit-cancel')).status, 200);
+  const updated = await api('/appointments/' + appointment.id, 'PATCH', {
+    depositVnd: 75000,
+  }, 'bill-deposit-edit');
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.depositVnd, 75000);
+  assert.equal((await api(path)).data.depositVnd, 50000);
+  assert.equal((await api('/bills/b1')).data.depositVnd, 70000);
+  assert.equal((await api('/bills/b3')).data.depositVnd, null);
+});
+
 test('a lost response after storing the second image can be reconciled on retry', async (t) => {
   const { api, sqlite, images } = setup(t);
   const { data: created } = await api('/bills', 'POST', { ...bill, uploadKeys: ['take1', 'take2'] }, 'new-photos');
