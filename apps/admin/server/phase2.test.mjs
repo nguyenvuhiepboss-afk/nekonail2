@@ -59,6 +59,36 @@ test('a shared phone keeps both appointment names and uses the last saved name o
   assert.equal(history.data.bills.find(({ id }) => id === 'b1').customer.fullName, 'Mẫu');
 });
 
+test('an appointment name can be corrected without renaming other bookings with the same phone', async (t) => {
+  const { api } = setup(t);
+  const first = await api('/appointments', 'POST', { ...booking, phoneRaw: '0100000084' }, 'rename-first');
+  const path = '/appointments/' + first.data.id;
+  const edit = { fullName: '  Ánh Mai  ', revision: first.data.revision };
+  assert.equal((await api(path, 'PATCH', edit, 'rename-staff', 'u1')).status, 403);
+  const updated = await api(path, 'PATCH', edit, 'rename-first-edit');
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.customer.fullName, 'Ánh Mai');
+  assert.equal(updated.data.customer.phoneRaw, '0100000084');
+  assert.equal(updated.data.revision, first.data.revision + 1);
+  assert.equal((await api('/customers/' + first.data.customerId)).data.customer.fullName, 'Ánh Mai');
+  assert.equal((await api(path, 'PATCH', edit, 'rename-first-edit')).data.revision, updated.data.revision);
+  assert.equal((await api(path, 'PATCH', edit, 'rename-stale')).status, 409);
+  assert.equal((await api(path, 'PATCH', { fullName: '   ' }, 'rename-empty')).status, 422);
+
+  const second = await api('/appointments', 'POST', {
+    ...booking, fullName: 'Khách dùng cùng số', phoneRaw: '0100000084', appointmentTime: '11:00',
+  }, 'rename-second');
+  assert.equal(second.data.customerId, first.data.customerId);
+  const renamed = await api(path, 'PATCH', { fullName: 'Ánh My', revision: updated.data.revision }, 'rename-shared');
+  assert.equal(renamed.status, 200);
+  assert.deepEqual((await api('/appointments?q=' + encodeURIComponent('ÁNH MY'))).data.items.map(({ id }) => id), [first.data.id]);
+  assert.equal((await api('/appointments?q=' + encodeURIComponent('Ánh Mai'))).data.items.length, 0);
+  const history = (await api('/customers/' + first.data.customerId)).data;
+  assert.equal(history.customer.fullName, 'Khách dùng cùng số');
+  assert.equal(history.appointments.find(({ id }) => id === second.data.id).customer.fullName, 'Khách dùng cùng số');
+  assert.equal(history.appointments.find(({ id }) => id === first.data.id).customer.fullName, 'Ánh My');
+});
+
 test('appointments without a phone have distinct customer histories and can be billed', async (t) => {
   const { api, sqlite } = setup(t);
   const { phoneRaw, ...withoutPhone } = booking;

@@ -17,12 +17,7 @@ import {
   type Customer,
   type User,
 } from './model';
-import type { AccountDraft } from './adminApi';
-
-type AppointmentChange = Pick<
-  Appointment,
-  'appointmentDate' | 'appointmentTime' | 'depositVnd'
-> & { phoneRaw?: string };
+import type { AccountDraft, AppointmentChange } from './adminApi';
 
 const demoImages: Record<string, string> = { i1: imageOne, i2: imageTwo };
 const imageUrl = (id: string): string | undefined => demoImages[id];
@@ -115,7 +110,10 @@ export function useDemo() {
         return current;
       const appointment = current.appointments.find((row) => row.id === id && row.status === 'active');
       if (!appointment) return current;
-      const { phoneRaw, ...fields } = 'status' in change ? { ...change, phoneRaw: undefined } : change;
+      const { fullName, phoneRaw, ...fields } = 'status' in change
+        ? { ...change, fullName: undefined, phoneRaw: undefined }
+        : change;
+      const customerName = fullName ?? appointment.customerName;
       let customerId = appointment.customerId;
       let customers = current.customers;
       const customer = customers.find((row) => row.id === customerId)!;
@@ -130,15 +128,18 @@ export function useDemo() {
           customerId = match.id;
         } else if (shared) {
           customerId = newCustomerId;
-          customers = [...customers, { id: customerId, fullName: appointment.customerName, phoneRaw, phoneNormalized }];
+          customers = [...customers, { id: customerId, fullName: customerName, phoneRaw, phoneNormalized }];
         } else {
           customers = customers.map((row) => row.id === customerId ? { ...row, phoneRaw, phoneNormalized } : row);
         }
       }
+      if (fullName !== undefined && !current.appointments.some((row) => row.id !== id && row.customerId === customerId)) {
+        customers = customers.map((row) => row.id === customerId ? { ...row, fullName } : row);
+      }
       return {
         ...current,
         customers,
-        appointments: current.appointments.map((row) => row.id === id ? { ...row, ...fields, customerId } : row),
+        appointments: current.appointments.map((row) => row.id === id ? { ...row, ...fields, customerId, customerName } : row),
       };
     });
   }

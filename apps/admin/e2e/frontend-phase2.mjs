@@ -155,6 +155,16 @@ async function assertBillFieldsFit(dialog) {
   }
 }
 
+async function assertAppointmentFieldsFit(dialog) {
+  const form = await dialog.locator('form').boundingBox();
+  assert.ok(form);
+  for (const label of ['Tên khách', 'Ngày hẹn', 'Giờ hẹn', 'Số điện thoại (tùy chọn)', 'Số tiền cọc (đ)']) {
+    const field = await dialog.getByLabel(label, { exact: true }).boundingBox();
+    assert.ok(field && field.x >= form.x - 1 && field.x + field.width <= form.x + form.width + 1,
+      `${label} phải nằm trong chiều rộng của form`);
+  }
+}
+
 async function assertToday(page) {
   await page.locator('[data-day="2026-12-21"] .inline-appointment').waitFor();
   await page.waitForFunction(() => {
@@ -426,9 +436,20 @@ try {
       assert.equal(await noPhoneRow.locator('.day-phone').textContent(), '');
       await noPhoneRow.locator('summary').tap();
       await noPhoneRow.getByRole('button', { name: 'Sửa lịch' }).tap();
-      await sheet(page).getByRole('textbox', { name: 'Số điện thoại (tùy chọn)' }).fill('0100000083');
-      await sheet(page).getByRole('button', { name: 'Lưu lịch', exact: true }).tap();
-      await noPhoneRow.locator('.day-phone').getByText('0100000083').waitFor();
+      const editor = sheet(page);
+      await assertAppointmentFieldsFit(editor);
+      const nameField = editor.getByRole('textbox', { name: 'Tên khách' });
+      const saveEdit = editor.getByRole('button', { name: 'Lưu lịch', exact: true });
+      assert.equal(await nameField.inputValue(), noPhoneName);
+      await nameField.fill('   ');
+      await saveEdit.tap();
+      await editor.getByText('Nhập tên khách.').waitFor();
+      const correctedName = `Tên đã sửa ${width}`;
+      await nameField.fill(correctedName);
+      await editor.getByRole('textbox', { name: 'Số điện thoại (tùy chọn)' }).fill('0100000083');
+      await saveEdit.tap();
+      await row(page, correctedName).locator('.day-phone').getByText('0100000083').waitFor();
+      await noPhoneRow.waitFor({ state: 'detached' });
 
       const later = page.locator('.new-day-form');
       await later.locator('input[type=date]').fill('2026-12-28');
@@ -490,11 +511,22 @@ if (process.env.WEBKIT_PATH) {
       has: page.getByText('15:00', { exact: true }),
     });
     await unbilled.locator('summary').tap();
+    await unbilled.getByRole('button', { name: 'Sửa lịch' }).tap();
+    await assertAppointmentFieldsFit(sheet(page));
+    const correctedName = 'Khách thử WebKit';
+    await sheet(page).getByRole('textbox', { name: 'Tên khách' }).fill(correctedName);
+    const saveEdit = sheet(page).getByRole('button', { name: 'Lưu lịch', exact: true });
+    await saveEdit.scrollIntoViewIfNeeded();
+    await saveEdit.tap();
+    await unbilled.locator('summary').getByText(correctedName, { exact: true }).waitFor();
+    if (!(await unbilled.getByRole('button', { name: 'Ghi bill', exact: true }).isVisible())) {
+      await unbilled.locator('summary').tap();
+    }
     await unbilled.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
     await assertBillFieldsFit(sheet(page));
     await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).scrollIntoViewIfNeeded();
     assert.ok(await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).isVisible());
-    console.log('PASS WebKit 414px: form ghi bill kiểu iPhone 11');
+    console.log('PASS WebKit 414px: sửa tên khách và ghi bill kiểu iPhone 11');
   } finally {
     await safari.close();
     data.sqlite.close();

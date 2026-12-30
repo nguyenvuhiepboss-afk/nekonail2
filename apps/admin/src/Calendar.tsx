@@ -528,7 +528,7 @@ export function EditAppointment({
     change: Pick<
       AppointmentDraft,
       'appointmentDate' | 'appointmentTime' | 'depositVnd'
-    > & { phoneRaw?: string },
+    > & Partial<Pick<AppointmentDraft, 'fullName' | 'phoneRaw'>>,
   ) => Promise<void> | void;
 }) {
   const [time, setTime] = useState(appointment.appointmentTime);
@@ -538,7 +538,7 @@ export function EditAppointment({
       : '',
   );
   const input = useRef<HTMLInputElement>(null);
-  const action = useFormAction(['day', 'time', 'phone', 'deposit'], {
+  const action = useFormAction(['fullName', 'day', 'time', 'phone', 'deposit'], {
     apiFields: {
       appointmentDate: 'day',
       appointmentTime: 'time',
@@ -560,6 +560,11 @@ export function EditAppointment({
           return;
         }
         const values = new FormData(form);
+        const fullName = String(values.get('fullName')).trim();
+        if (!fullName) {
+          action.rejectField(form, 'fullName', 'Nhập tên khách.');
+          return;
+        }
         const appointmentDate = String(values.get('day'));
         const phoneRaw = String(values.get('phone')).trim();
         if (phoneRaw && !/^0\d{9,10}$/.test(normalizePhone(phoneRaw))) {
@@ -571,6 +576,7 @@ export function EditAppointment({
           : '';
         void action.run(() =>
           onSave({
+            fullName: fullName === appointment.customer.fullName ? undefined : fullName,
             appointmentDate,
             appointmentTime,
             phoneRaw: phoneRaw === appointment.customer.phoneRaw ? undefined : phoneRaw,
@@ -587,9 +593,15 @@ export function EditAppointment({
         disabled={action.busy}
         aria-busy={action.busy}
       >
-        <div className="card pad row-label">
-          <strong>{appointment.customer.fullName}</strong>
-        </div>
+        <Field label="Tên khách" error={action.fieldErrors.fullName}>
+          <input
+            name="fullName"
+            autoComplete="off"
+            maxLength={120}
+            defaultValue={appointment.customer.fullName}
+            required
+          />
+        </Field>
         <div className="form-grid">
           <Field label="Ngày hẹn" error={action.fieldErrors.day}>
             <input

@@ -6,7 +6,7 @@ type Value = string | number | null;
 type Query = [sql: string, ...values: Value[]];
 type Entity = 'appointment' | 'bill' | 'user' | 'commission' | 'store';
 type AppointmentChanges = Partial<Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source' | 'revision'>>;
-type AppointmentEdit = AppointmentChanges & { phoneRaw?: string };
+type AppointmentEdit = AppointmentChanges & { fullName?: string; phoneRaw?: string };
 type NewAppointment = Pick<Appointment, 'appointmentDate' | 'appointmentTime' | 'depositVnd' | 'source'> & {
   fullName: string; phoneRaw: string; customerId?: string;
 };
@@ -128,6 +128,8 @@ export class AdminMutations {
 
   async changeAppointment(id: string, input: AppointmentEdit, cancel: boolean) {
     const operation = cancel ? 'appointment.cancel' : 'appointment.update';
+    const fullName = input.fullName ?? null;
+    const nameSearch = fullName === null ? null : normalizeName(fullName);
     const phoneRaw = input.phoneRaw;
     const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
     if (phoneRaw && !phone) invalid('phoneRaw');
@@ -167,20 +169,35 @@ export class AdminMutations {
       // changes() accounts for an in-place profile update in the preceding statement.
       writes.push([`UPDATE appointments SET appointment_date = coalesce(?, appointment_date),
           appointment_time = coalesce(?, appointment_time), source = coalesce(?, source),
-          deposit_vnd = coalesce(?, deposit_vnd), updated_at = ?, revision = revision + 1,
+          deposit_vnd = coalesce(?, deposit_vnd), customer_name = coalesce(?, customer_name),
+          customer_name_search = coalesce(?, customer_name_search), updated_at = ?, revision = revision + 1,
           customer_id = coalesce((SELECT id FROM customers WHERE phone_normalized = ?),
             (SELECT id FROM customers WHERE id = ?), customer_id)
         WHERE id = ? AND ` + ownAttempt + ` AND (
           appointment_date IS NOT coalesce(?, appointment_date) OR appointment_time IS NOT coalesce(?, appointment_time)
           OR source IS NOT coalesce(?, source) OR deposit_vnd IS NOT coalesce(?, deposit_vnd)
+          OR customer_name IS NOT coalesce(?, customer_name)
           OR (? AND (changes() > 0 OR (SELECT phone_normalized FROM customers WHERE id = customer_id) IS NOT ?))
-        )`, ...appointmentValues(input), now, phone, newCustomerId, id, attempt, ...appointmentValues(input),
-      Number(phoneRaw !== undefined), phone]);
+        )`, ...appointmentValues(input), fullName, nameSearch, now, phone, newCustomerId, id, attempt,
+      ...appointmentValues(input), fullName, Number(phoneRaw !== undefined), phone]);
       return writes;
-    }, oldCustomerId === null ? undefined : (attempt) => [
-      [`DELETE FROM customers WHERE id = ? AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = ?)
+    }, (attempt) => {
+      const writes: Query[] = [];
+      if (fullName !== null) writes.push(
+        // A shared phone can represent multiple people, each with their own booking name.
+        [`UPDATE customers SET full_name = ?, name_search = ?, updated_at = ?
+          WHERE id = (SELECT customer_id FROM appointments WHERE id = ?)
+            AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = customers.id AND id <> ?)
+            AND (full_name IS NOT ? OR name_search IS NOT ?)
+            AND ` + ownAttempt,
+        fullName, nameSearch, now, id, id, fullName, nameSearch, attempt],
+      );
+      if (oldCustomerId !== null) writes.push(
+        [`DELETE FROM customers WHERE id = ? AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = ?)
         AND ` + ownAttempt, oldCustomerId, oldCustomerId, attempt],
-    ]);
+      );
+      return writes;
+    });
     if (result) return this.appointmentResult(result);
     const row = await this.repository.getAppointment(id);
     if (!row) missing();
