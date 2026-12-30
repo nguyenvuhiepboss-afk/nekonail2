@@ -8,7 +8,10 @@ const migrationsDir = new URL('../migrations/', import.meta.url);
 test('0010_optional_staff_email preserves 0001-0009 schema, data, triggers and allows staff without email', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON;');
-  const files = readdirSync(migrationsDir).filter((file) => file.endsWith('.sql')).sort();
+  const finalMigration = '0010_optional_staff_email.sql';
+  const files = readdirSync(migrationsDir)
+    .filter((file) => file.endsWith('.sql') && file <= finalMigration)
+    .sort();
   assert.deepEqual(files.slice(-4), [
     '0007_appointment_customer_names.sql',
     '0008_admin_audit_history.sql',

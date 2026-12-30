@@ -324,6 +324,8 @@ export function CreateBill({
     ? staff.find((user) => user.id === lockedStaffId)?.fullName ?? 'Nhân viên hiện tại'
     : undefined;
   const [amount, setAmount] = useState('');
+  const totalAmount = amountOf(amount);
+  const balance = totalAmount - appointment.depositVnd;
   const [files, setFiles] = useState<File[]>([]);
   const uploadKeys = useRef<string[]>([]);
   const [progress, setProgress] = useState('');
@@ -344,8 +346,12 @@ export function CreateBill({
         const form = event.currentTarget;
         if (!form.reportValidity()) return;
         const fields = new FormData(form);
-        if (!amountOf(amount)) {
+        if (!totalAmount) {
           action.rejectField(form, 'amount', 'Nhập tổng tiền bill lớn hơn 0.');
+          return;
+        }
+        if (balance < 0) {
+          action.rejectField(form, 'amount', 'Tổng tiền bill phải bằng hoặc lớn hơn tiền cọc.');
           return;
         }
         void action.run(() =>
@@ -354,7 +360,7 @@ export function CreateBill({
               appointmentId: appointment.id,
               staffId: lockedStaffId ?? String(fields.get('staff')),
               businessDate: String(fields.get('date')),
-              totalAmountVnd: amountOf(amount),
+              totalAmountVnd: totalAmount,
               paymentMethod: fields.get('payment') as Payment,
               uploadKeys: uploadKeys.current,
             },
@@ -383,6 +389,18 @@ export function CreateBill({
             />
           </Field>
         </div>
+        {appointment.depositVnd > 0 && (
+          <dl className="bill-amounts">
+            <div>
+              <dt>Số tiền đã cọc</dt>
+              <dd>{money(appointment.depositVnd)}</dd>
+            </div>
+            <div>
+              <dt>Tổng tiền cần thanh toán</dt>
+              <dd><output>{balance >= 0 ? money(balance) : '–'}</output></dd>
+            </div>
+          </dl>
+        )}
         <div className="card pad">
           <strong>Khách từ lịch hẹn</strong>
           <div className="row-label">
@@ -564,6 +582,8 @@ export function BillDetail({
   const [cancelling, setCancelling] = useState(false);
   const [uploaded, setUploaded] = useState<Record<string, BillImage>>({});
   const images = bill.images.map((image) => uploaded[image.id] ?? image);
+  const deposit = bill.depositVnd ?? 0;
+  const balance = bill.totalAmountVnd - deposit;
 
   return (
     <>
@@ -584,6 +604,18 @@ export function BillDetail({
         <span>Tổng tiền</span>
         <strong>{money(bill.totalAmountVnd)}</strong>
       </div>
+      {deposit > 0 && (
+        <dl className="bill-amounts">
+          <div>
+            <dt>Số tiền đã cọc</dt>
+            <dd>{money(deposit)}</dd>
+          </div>
+          <div>
+            <dt>Số tiền khách thanh toán thêm</dt>
+            <dd>{balance >= 0 ? money(balance) : '–'}</dd>
+          </div>
+        </dl>
+      )}
       <p className="note">Thanh toán: {payments[bill.paymentMethod]}</p>
       {bill.status === 'cancelled' && (
         <div className="card pad cancel-bill-info">
