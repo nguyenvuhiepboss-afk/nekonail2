@@ -270,6 +270,7 @@ components:
       type: object
       additionalProperties: false
       anyOf:
+        - required: [fullName]
         - required: [appointmentDate]
         - required: [appointmentTime]
         - required: [source]
@@ -277,6 +278,7 @@ components:
         - required: [phoneRaw]
       properties:
         revision: *revision
+        fullName: { type: string, minLength: 1, maxLength: 120, description: 'Sửa tên khách trên lịch này và đồng bộ hồ sơ nếu hồ sơ chỉ có lịch này.' }
         appointmentDate: *date
         appointmentTime: *time
         source: *source

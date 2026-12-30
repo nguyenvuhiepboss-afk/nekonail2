@@ -15,7 +15,7 @@ const vietnamClock = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const appointmentFields = ['appointmentDate', 'appointmentTime', 'source', 'depositVnd'];
-const appointmentEditFields = [...appointmentFields, 'phoneRaw'];
+const appointmentEditFields = [...appointmentFields, 'fullName', 'phoneRaw'];
 const appointmentSources = ['ads', 'organic', 'walk_in'] as const;
 const paymentMethods = ['cash', 'bank_transfer'] as const;
 
@@ -189,6 +189,7 @@ export async function handlePhase2(
       if (body.appointmentTime !== undefined) delta.appointmentTime = time(body.appointmentTime);
       if (body.source !== undefined) delta.source = oneOf(body.source, 'source', appointmentSources);
       if (body.depositVnd !== undefined) delta.depositVnd = integer(body.depositVnd, 'depositVnd', 0);
+      if (body.fullName !== undefined) delta.fullName = string(body.fullName, 'fullName', 120);
       if (body.phoneRaw !== undefined) delta.phoneRaw = appointmentPhone(body.phoneRaw);
     }
     return mutations.changeAppointment(appointment[1], delta, cancelling);

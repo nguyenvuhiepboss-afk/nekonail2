@@ -9,7 +9,7 @@ React → /api cùng nguồn → kiểm tra phiên và quyền → D1. Ảnh đi
 JSON camelCase. Id là chuỗi bất biến, date là YYYY-MM-DD tại Asia/Ho_Chi_Minh, time là HH:mm, At là ISO UTC do máy chủ cấp. Vnd là số nguyên đồng, không gửi chuỗi đã định dạng. Bp là số nguyên 0-10000 bước 50. Dấu ? chỉ trường có thể bỏ khi gửi. Mọi bản ghi có id.
 
 - User gồm fullName, email (chuỗi), role (admin|staff), isActive (boolean).
-- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0 và bỏ khoảng trắng để dùng chung một hồ sơ theo số. Tên hồ sơ lấy từ lượt ghi lịch thành công gần nhất. Nếu gửi customerId thì ID đó phải khớp với số điện thoại.
+- Customer gồm fullName, phoneRaw, phoneNormalized (chuỗi). Chuẩn hóa +84 về 0 và bỏ khoảng trắng để dùng chung một hồ sơ theo số. Lượt tạo lịch mới đặt tên hồ sơ theo tên vừa nhập. Khi sửa tên trên lịch, tên hồ sơ được cập nhật nếu hồ sơ chỉ có lịch đó. Nếu gửi customerId thì ID đó phải khớp với số điện thoại.
 - Appointment gồm customerId, appointmentDate, appointmentTime, source (ads|organic|walk_in tương ứng Quảng cáo|Tự nhiên|Vãng lai), depositVnd (>=0), status (active|cancelled), billId và staffId (đều null nếu chưa có bill hiệu lực). Hai ID cuối suy từ bill, không ghi vào lịch.
 - Bill gồm billCode (chuỗi do DB cấp), appointmentId, staffId (User.id), businessDate, totalAmountVnd (>0), paymentMethod (bank_transfer|cash), status (pending|approved|cancelled), createdAt, approvedAt và approvedBy (null trước duyệt), images (Image[]). Danh sách lịch và bill kèm customer {id,fullName,phoneRaw} và staffName (chuỗi hoặc null). customer.fullName là tên đã lưu ở lượt đặt lịch, kể cả sau khi hồ sơ đổi tên.
 - Image gồm billId, uploadKey (chuỗi duy nhất), sortOrder (số nguyên từ 0), state (uploading|ready|failed). Không trả thông tin kho lưu trữ.
@@ -25,7 +25,7 @@ Thành công 200, tạo mới 201, bọc trong {data}. Danh sách trả data={it
 | GET /today | ngày máy chủ | {date,revenueVnd,approvedCount,activeCount,upcomingCount,pendingCount,pendingBills:Bill[]} chờ trên mọi ngày |
 | GET /appointments | from,to,q? tên hoặc số | trang Appointment đang hoạt động |
 | POST /appointments | fullName,phoneRaw,customerId?,appointmentDate,appointmentTime,source,depositVnd | Appointment |
-| PATCH /appointments/{id} | appointmentDate?,appointmentTime?,depositVnd?,source? | Appointment |
+| PATCH /appointments/{id} | revision?,fullName?,appointmentDate?,appointmentTime?,depositVnd?,source?,phoneRaw? | Appointment |
 | POST /appointments/{id}/cancel | {} | Appointment |
 | GET /bills | from,to,status? (all,pending,approved),staffId? | trang Bill kèm count,totalVnd toàn bộ kết quả lọc, loại bill hủy |
 | GET /bills/{id} | | Bill |

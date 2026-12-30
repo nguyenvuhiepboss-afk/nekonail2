@@ -36,12 +36,16 @@ try {
     await inline.getByRole('textbox', { name: 'Tên khách' }).fill('Khách kiểm thử');
     await inline.getByRole('textbox', { name: 'Số điện thoại' }).fill('0100000091');
     await inline.getByRole('button', { name: /Ghi vào ngày/ }).tap();
-    const entry = page.locator('.day-entry').filter({ hasText: 'Khách kiểm thử' });
-    await entry.locator('summary').tap();
-    await entry.getByRole('button', { name: 'Sửa lịch' }).tap();
+    const originalEntry = page.locator('.day-entry').filter({ hasText: 'Khách kiểm thử' });
+    await originalEntry.locator('summary').tap();
+    await originalEntry.getByRole('button', { name: 'Sửa lịch' }).tap();
     const dialog = page.getByRole('dialog');
+    const name = dialog.getByRole('textbox', { name: 'Tên khách' });
+    assert.equal(await name.inputValue(), 'Khách kiểm thử');
+    await name.fill('Khách đã sửa tên');
     await dialog.getByRole('textbox', { name: 'Giờ hẹn' }).fill('0930');
     await dialog.getByRole('button', { name: 'Lưu lịch mẫu' }).tap();
+    const entry = page.locator('.day-entry').filter({ hasText: 'Khách đã sửa tên' });
     await entry.locator('summary').getByText('09:30').waitFor();
     await entry.getByRole('button', { name: 'Ghi bill', exact: true }).tap();
     assert.equal(await dialog.locator('form input').first().getAttribute('name'), 'amount');
@@ -50,7 +54,7 @@ try {
     await dialog.getByLabel('Ảnh trong bill').setInputFiles(new URL('../src/demo-assets/bill-1.webp', import.meta.url).pathname);
     await dialog.getByAltText('Xem trước ảnh 1').waitFor();
     await dialog.getByRole('button', { name: 'Ghi bill mẫu' }).tap();
-    await page.getByRole('button', { name: /#NK-.*Khách kiểm thử/ }).waitFor();
+    await page.getByRole('button', { name: /#NK-.*Khách đã sửa tên/ }).waitFor();
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px: 5 màn hình, chạm, lịch, sửa, bill và ảnh giả`);
     await context.close();
@@ -72,7 +76,7 @@ try {
     await source.close(); await app.close();
   }
   const page = await browser.newPage();
-  await page.route('**/api/me', route => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } }));
+  await page.route('**/api/**', route => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } }));
   await page.goto(api);
   await page.getByRole('heading', { name: 'Cần đăng nhập' }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Đăng nhập' }).getAttribute('href'), '/login');
