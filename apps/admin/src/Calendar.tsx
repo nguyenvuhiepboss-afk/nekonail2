@@ -221,7 +221,7 @@ export default function Calendar({
                 </div>
                 <div className="day-rows">
                   {items.map((row) => (
-                    <details className="day-entry" key={row.id}>
+                    <details className="day-entry" name="calendar-appointments" key={row.id}>
                       <summary className="day-three-col">
                         <span>{row.appointmentTime}</span>
                         <strong title={row.customer.fullName}>
