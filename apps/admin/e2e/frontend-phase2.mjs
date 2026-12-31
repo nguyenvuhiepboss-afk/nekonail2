@@ -351,6 +351,11 @@ try {
       );
       await queue.getByRole('button', { name: '← Trước' }).tap();
       await sheet(other).getByText('1/2 chờ duyệt').waitFor();
+      await page.route('**/api/bills/*/approve', (route) =>
+        route.abort('internetdisconnected'), { times: 1 },
+      );
+      await sheet(page).getByRole('button', { name: 'Duyệt bill', exact: true }).tap();
+      await sheet(page).getByRole('alert').getByText(/Kiểm tra kết nối/).waitFor();
       await Promise.all(
         [page, other].map((tab) =>
           sheet(tab)
@@ -365,6 +370,9 @@ try {
             .getByText(/Đã duyệt bill|Bill đã được duyệt ở phiên khác/)
             .waitFor(),
         ),
+      );
+      await Promise.all(
+        [page, other].map((tab) => sheet(tab).waitFor({ state: 'hidden' })),
       );
       assert.equal(
         data.sqlite

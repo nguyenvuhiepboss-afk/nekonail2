@@ -79,8 +79,13 @@ try {
     assert.match(await dialog.locator('.bill-total').innerText(), /Tổng tiền\s+200[,.]000/);
     assert.match(await billAmounts.innerText(), /Số tiền đã cọc\s+50[,.]000/);
     assert.match(await billAmounts.innerText(), /Số tiền khách thanh toán thêm\s+150[,.]000/);
+    const approve = dialog.getByRole('button', { name: 'Duyệt bill mẫu', exact: true });
+    await approve.scrollIntoViewIfNeeded();
+    await approve.tap();
+    await page.getByText('Đã duyệt bill mẫu.', { exact: true }).waitFor();
+    await dialog.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: 5 màn hình, chạm, lịch, sửa, bill và ảnh giả`);
+    console.log(`PASS ${width}px: 5 màn hình, lịch, ảnh giả và tự đóng sau khi duyệt bill`);
     await context.close();
   }
   if (reference) {
