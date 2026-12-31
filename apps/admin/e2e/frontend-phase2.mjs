@@ -238,6 +238,20 @@ try {
       );
       assert.equal(await entry.locator('.staff-short').count(), 0);
 
+      const earlierDay = page.locator('[data-day="2026-12-19"]');
+      const firstEntry = earlierDay.locator('.day-entry').filter({ hasText: '09:30' });
+      const secondEntry = earlierDay.locator('.day-entry').filter({ hasText: '15:00' });
+      await firstEntry.locator('summary').tap();
+      await firstEntry.locator('.day-detail').waitFor();
+      await secondEntry.locator('summary').tap();
+      await secondEntry.locator('.day-detail').waitFor();
+      assert.equal(await firstEntry.locator('.day-detail').isVisible(), false, 'Thu gọn lịch vừa mở cùng ngày');
+      await entry.locator('summary').tap();
+      await entry.locator('.day-detail').waitFor();
+      assert.equal(await secondEntry.locator('.day-detail').isVisible(), false, 'Thu gọn lịch vừa mở ở ngày khác');
+      await entry.locator('summary').tap();
+      assert.equal(await entry.locator('.day-detail').isVisible(), false, 'Chạm lại để thu gọn lịch đang mở');
+
       await entry.locator('summary').tap();
       await entry.getByRole('button', { name: 'Sửa lịch' }).tap();
       await sheet(page).getByRole('textbox', { name: 'Giờ hẹn' }).fill('1520');
