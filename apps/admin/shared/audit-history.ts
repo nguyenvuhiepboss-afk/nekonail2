@@ -40,6 +40,7 @@ export const auditActions = {
   'bill.create': { category: 'bill', label: 'Lên bill', fields: ['businessDate', 'totalAmountVnd', 'paymentMethod', 'staffName', 'status'] },
   'bill.approve': { category: 'bill', label: 'Duyệt bill', fields: ['status'] },
   'bill.cancel': { category: 'bill', label: 'Hủy bill', fields: ['status'] },
+  'bill.image.add': { category: 'bill', label: 'Thêm ảnh vào bill', fields: [] },
   'bill.image.ready': { category: 'bill', label: 'Tải ảnh bill', fields: ['imageNumber', 'imageState'] },
   'user.create': { category: 'settings', label: 'Tạo tài khoản', fields: ['role', 'isActive'] },
   'user.update': { category: 'settings', label: 'Đổi quyền hoặc trạng thái tài khoản', fields: ['role', 'isActive'] },

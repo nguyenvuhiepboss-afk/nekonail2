@@ -293,6 +293,10 @@ export const cancelAppointment = (
 export const saveBill = (body: BillDraft, key: string, signal: AbortSignal) =>
   read<BillRow>('bills', signal, { method: 'POST', key, body });
 
+export const reserveBillImage = (
+  id: string, body: { uploadKey: string }, key: string, signal: AbortSignal,
+) => read<BillRow>(`${billPath(id)}/images`, signal, { method: 'POST', key, body });
+
 export const approveBill = (id: string, key: string, signal: AbortSignal) =>
   read<BillRow>(`${billPath(id)}/approve`, signal, {
     method: 'POST',

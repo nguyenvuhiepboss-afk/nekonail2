@@ -6,6 +6,7 @@ import {
   cancelBill,
   getBill,
   normalizeAccountDraft,
+  reserveBillImage,
   resetStaffPassword,
   saveAppointment,
   saveAccount,
@@ -126,6 +127,15 @@ export function useAdminActions({
         `create-bill:${draft.appointmentId}`,
         draft,
         (key) => saveBill(draft, key, signal),
+        showSavedBill,
+      );
+    },
+    reserveBillImage(id: string, uploadKey: string) {
+      const body = { uploadKey };
+      return write(
+        `add-bill-image:${id}`,
+        body,
+        (key) => reserveBillImage(id, body, key, signal),
         showSavedBill,
       );
     },

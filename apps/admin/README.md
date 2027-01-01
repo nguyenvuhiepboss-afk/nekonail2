@@ -51,7 +51,7 @@ npm test
    - Nhân viên thêm được lịch hẹn và khách mới (tạo lịch nhanh, thêm ngày hẹn), xem được lịch từ **ngày mai về quá khứ** (theo giờ `Asia/Ho_Chi_Minh`) cùng lịch tương lai do chính mình tạo, SĐT khách bị che dạng `093xxx8907` (và chặn dò theo số điện thoại), ẩn nút sửa/hủy lịch và bấm được **Ghi bill** (với lịch `<= ngày mai`) hoặc **Xem bill**.
 3. **Bill (`src/Bills.tsx`):**
    - Lọc theo ngày/tuần/tháng/tất cả, theo trạng thái (`Tất cả`, `Chờ duyệt`, `Đã duyệt`, **`Bill đã hủy`**) và theo nhân viên (chỉ Admin).
-   - **Ghi bill:** gắn vào lịch hẹn đang hoạt động, đính kèm tối đa 5 ảnh (`JPEG`/`WebP`/`PNG`, nén phía trình duyệt tối đa 1600px). Nhân viên ghi được bill cho chính mình trên lịch `<= ngày mai` (trạng thái `pending`) và tự tải/tải lại ảnh cho bill `pending` của mình.
+   - **Ghi bill:** gắn vào lịch hẹn đang hoạt động, đính kèm tối đa 5 ảnh (`JPEG`/`WebP`/`PNG`, nén phía trình duyệt tối đa 1600px). Nhân viên ghi được bill cho chính mình trên lịch `<= ngày mai`. Admin và nhân viên phụ trách có thể thêm hoặc tải lại ảnh trong chi tiết bill `pending`.
    - **Duyệt & hủy bill (chỉ Admin):** Admin duyệt bill `pending` (khi mọi ảnh đã `ready`) hoặc hủy cả bill `pending` lẫn `approved` (lý do hủy không bắt buộc; để trống lưu `'Không ghi lý do'`). Cả Admin và Nhân viên (với bill của mình) đều xem lại được trong mục lọc **Bill đã hủy** kèm lý do và thời điểm hủy; hủy bill đã duyệt sẽ loại khỏi doanh thu/lương và mở lại lịch hẹn tương ứng.
 4. **Báo cáo (`src/Reports.tsx`):**
    - **Admin:** xem 3 tab **Doanh số**, **Lương** (tính theo mốc hoa hồng hiệu lực tại ngày bill) và **Khách hàng** (phân trang **10 khách/trang**, bấm vào xem lịch sử hẹn/bill/hủy).

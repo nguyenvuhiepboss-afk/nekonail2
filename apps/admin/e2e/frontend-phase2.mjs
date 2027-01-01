@@ -60,6 +60,7 @@ function fixture(interruptAfterStore) {
   };
   let loseStoredImageResponse = interruptAfterStore;
   let disconnectBeforeSecondImage = !interruptAfterStore;
+  let disconnectBeforeAddedImage = true;
   const secondUploadStarted = Promise.withResolvers();
   let loseAppointmentResponse = true;
   const writes = [];
@@ -99,6 +100,10 @@ function fixture(interruptAfterStore) {
         writes.push({ path, key: headers.get('idempotency-key'), body });
       if (method === 'PUT' && path.includes('/images/')) {
         const { sort_order: order } = imageOrder.get(path.split('/').at(-1));
+        if (order === 2 && disconnectBeforeAddedImage) {
+          disconnectBeforeAddedImage = false;
+          return route.abort('internetdisconnected');
+        }
         if (order === 0) await secondUploadStarted.promise;
         if (order === 1) {
           secondUploadStarted.resolve();
@@ -325,6 +330,21 @@ try {
         2,
       );
 
+      const extraPhoto = sheet(page).getByLabel('Chọn ảnh thêm vào bill');
+      await extraPhoto.setInputFiles(photos[0]);
+      const addPhoto = sheet(page).getByRole('button', { name: 'Thêm ảnh', exact: true });
+      const fieldBounds = await extraPhoto.boundingBox();
+      const sheetBounds = await sheet(page).locator('.sheet').boundingBox();
+      assert.ok(fieldBounds.x >= sheetBounds.x - 1 &&
+        fieldBounds.x + fieldBounds.width <= sheetBounds.x + sheetBounds.width + 1);
+      await addPhoto.scrollIntoViewIfNeeded();
+      await addPhoto.tap();
+      await sheet(page).getByRole('alert').getByText(/Kiểm tra kết nối/).waitFor();
+      assert.ok(await sheet(page).getByRole('button', { name: 'Duyệt bill', exact: true }).isDisabled());
+      await sheet(page).getByRole('button', { name: 'Thử tải ảnh 3' }).tap();
+      await sheet(page).getByRole('button', { name: 'Mở ảnh bill 3' }).waitFor();
+      assert.equal(data.stored.size, 3);
+
       const other = await otherContext.newPage();
       await other.clock.setFixedTime(fixedTime);
       other.setDefaultTimeout(8_000);
@@ -507,7 +527,7 @@ try {
         true,
       );
       console.log(
-        `PASS ${width}px: lịch có và không có SĐT, mất phản hồi, tải lại, 2 ảnh và 2 phiên duyệt`,
+        `PASS ${width}px: lịch, tải lại ảnh, thêm ảnh vào bill chờ duyệt và 2 phiên duyệt`,
       );
     } finally {
       releaseBills();

@@ -79,11 +79,21 @@ try {
     assert.match(await dialog.locator('.bill-total').innerText(), /Tổng tiền\s+200[,.]000/);
     assert.match(await billAmounts.innerText(), /Số tiền đã cọc\s+50[,.]000/);
     assert.match(await billAmounts.innerText(), /Số tiền khách thanh toán thêm\s+150[,.]000/);
+    await dialog.getByLabel('Chọn ảnh thêm vào bill').setInputFiles(
+      new URL('../src/demo-assets/bill-2.webp', import.meta.url).pathname,
+    );
+    const addPhoto = dialog.getByRole('button', { name: 'Thêm ảnh', exact: true });
+    await addPhoto.scrollIntoViewIfNeeded();
+    await addPhoto.tap();
+    await dialog.getByRole('button', { name: 'Mở ảnh bill 2' }).waitFor();
     const approve = dialog.getByRole('button', { name: 'Duyệt bill mẫu', exact: true });
     await approve.scrollIntoViewIfNeeded();
     await approve.tap();
     await page.getByText('Đã duyệt bill mẫu.', { exact: true }).waitFor();
     await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /#NK-.*Khách đã sửa tên/ }).tap();
+    await dialog.getByRole('button', { name: 'Mở ảnh bill 2' }).waitFor();
+    assert.equal(await dialog.getByLabel('Chọn ảnh thêm vào bill').count(), 0);
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px: 5 màn hình, lịch, ảnh giả và tự đóng sau khi duyệt bill`);
     await context.close();
