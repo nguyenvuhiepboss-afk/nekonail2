@@ -1,12 +1,13 @@
 import type { AdminDatabase, AdminRepository } from './d1.ts';
 import { ApiProblem, idPattern, invalid, isDate, jsonBody, keyPattern, missing, requestKey } from './http.ts';
 import { handleBillImage } from './images.ts';
-import type { BillImageStore } from './images.ts';
+import type { BillImageReaders, BillImageStore } from './images.ts';
 import { AdminMutations, rateLimitWrite } from './mutations.ts';
 
 export interface Phase2Options {
   phase2?: boolean;
   images?: BillImageStore;
+  imageReaders?: BillImageReaders;
   now?: () => Date;
 }
 
@@ -121,7 +122,7 @@ export async function handlePhase2(
     allow(method, 'GET', 'PUT');
     if (!idPattern.test(image[1]) || !idPattern.test(image[2])) missing();
     if (method === 'PUT') await rateLimitWrite(db, actor, now);
-    return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now, actorRole);
+    return handleBillImage(request, db, repository, options.images, image[1], image[2], actor, requestId, now, actorRole, options.imageReaders);
   }
   if (appointment) {
     if (appointment[2]) allow(method, 'POST');

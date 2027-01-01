@@ -14,12 +14,14 @@ import {
   updateAccount,
   updateAppointment,
   uploadBillImage,
+  uploadBillThumbnail,
   type AppointmentChange,
   type AccountChange,
   type AccountDraft,
   type CommissionDraft,
   type WorkspaceData,
 } from './adminApi';
+import { prepareBillThumbnail } from './billPhoto';
 import type { AppointmentDraft, AppointmentRow, BillDraft, BillRow } from './model';
 
 export function useAdminActions({
@@ -163,7 +165,15 @@ export function useAdminActions({
     },
     async upload(billId: string, imageId: string, blob: Blob, key: string) {
       try {
-        return await uploadBillImage(billId, imageId, blob, key, signal);
+        const image = await uploadBillImage(billId, imageId, blob, key, signal);
+        if (image.thumbnailUpload) {
+          void prepareBillThumbnail(blob)
+            .then((thumbnail) => uploadBillThumbnail(billId, imageId, thumbnail, key, signal))
+            .catch(() => {
+              // The original is ready. The image endpoint can show it when the thumbnail is missing.
+            });
+        }
+        return image;
       } catch (error) {
         if (
           error instanceof ApiError &&

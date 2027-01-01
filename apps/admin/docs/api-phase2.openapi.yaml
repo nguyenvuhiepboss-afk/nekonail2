@@ -163,6 +163,10 @@ paths:
     parameters:
       - { name: billId, in: path, required: true, schema: *id }
       - { name: imageId, in: path, required: true, schema: *id }
+      - name: variant
+        in: query
+        description: Chọn ảnh thu nhỏ, nếu thiếu thì GET trả ảnh đầy đủ.
+        schema: { type: string, enum: [thumbnail] }
     get:
       operationId: getBillImage
       responses:
@@ -177,7 +181,10 @@ paths:
       parameters: *writeParams
       requestBody:
         required: true
-        description: Tối đa 5.000.000 byte và 1600 px mỗi cạnh, ảnh tĩnh đã bỏ metadata
+        description: >
+          Ảnh đầy đủ đã bỏ metadata, tối đa 5.000.000 byte và 1600 px mỗi cạnh.
+          Variant thumbnail nhận JPEG tối đa 50.000 byte và 320 px mỗi cạnh, dùng cùng Idempotency-Key
+          của ảnh đầy đủ khi bill đang chờ duyệt.
         content: *binaryImage
       responses:
         '200':
@@ -188,7 +195,16 @@ paths:
                 type: object
                 required: [data]
                 properties:
-                  data: { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill/properties/images/items' }
+                  data:
+                    oneOf:
+                      - allOf:
+                          - { $ref: './api-foundation.openapi.yaml#/components/schemas/Bill/properties/images/items' }
+                          - properties:
+                              thumbnailUpload: { type: boolean }
+                      - type: object
+                        required: [saved]
+                        properties:
+                          saved: { type: boolean }
         default: *error
 components:
   securitySchemes:

@@ -10,7 +10,15 @@ export function validatePhoto(file: File) {
   if (file.size > 25_000_000) throw new PhotoError('Ảnh gốc vượt 25 MB.');
 }
 
-export async function preparePhoto(file: File): Promise<Blob> {
+export function preparePhoto(file: File): Promise<Blob> {
+  return compressPhoto(file, 1600, 500_000, 5_000_000);
+}
+
+export function prepareBillThumbnail(original: Blob): Promise<Blob> {
+  return compressPhoto(new File([original], 'bill.jpg', { type: original.type }), 320, 20_000, 50_000);
+}
+
+async function compressPhoto(file: File, maxDimension: number, targetBytes: number, maxBytes: number): Promise<Blob> {
   validatePhoto(file);
   const source = URL.createObjectURL(file);
   try {
@@ -23,7 +31,7 @@ export async function preparePhoto(file: File): Promise<Blob> {
     }
     const scale = Math.min(
       1,
-      1600 / Math.max(photo.naturalWidth, photo.naturalHeight),
+      maxDimension / Math.max(photo.naturalWidth, photo.naturalHeight),
     );
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
@@ -39,13 +47,14 @@ export async function preparePhoto(file: File): Promise<Blob> {
       );
       if (
         blob &&
-        (blob.size <= 500_000 || (quality === 0.62 && blob.size <= 5_000_000))
+        (blob.size <= targetBytes || (quality === 0.62 && blob.size <= maxBytes))
       ) {
         return stripJpegMetadata(blob);
       }
     }
     throw new PhotoError(
-      'Chưa thể nén ảnh xuống dưới 5 MB. Hãy chọn ảnh khác.',
+      maxDimension === 320 ? 'Chưa thể tạo ảnh thu nhỏ.'
+        : 'Chưa thể nén ảnh xuống dưới 5 MB. Hãy chọn ảnh khác.',
     );
   } finally {
     URL.revokeObjectURL(source);

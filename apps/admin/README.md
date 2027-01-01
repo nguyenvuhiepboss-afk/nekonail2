@@ -33,6 +33,8 @@ npm test
 - **Production duyệt tay 1 nút:** Sau khi kiểm thử đạt trên Preview, chạy tay [workflow Production](../../.github/workflows/admin-production-deploy.yml) trên tab Actions (gõ `DEPLOY_PRODUCTION`, có thể khóa `commit_sha` đã test trên Preview). Workflow tự ghi Time Travel bookmark D1 thật, áp migration, deploy lên `https://admin.nekonail.vn` và smoke check HTTP.
 - **Không còn dùng nhánh `admin-ui`.** Xem [README ở gốc repo](../../README.md) để tra tên secret GitHub Actions.
 
+Xem [quy trình vận hành kho ảnh bill](docs/bill-image-archive.md) để cấu hình R2, Google Drive và lịch chuyển ảnh.
+
 ## Trạng thái vận hành & các luồng hiện tại (cập nhật 26/12/2026)
 
 - **Bản đang chạy trên Production (`https://admin.nekonail.vn`):** đã phát hành đến gói **PR #37** (`822e903`, deploy ngày 26/12/2026). Chuỗi migration D1 hiện tại là `0001` đến `0010` (`migrations/`).

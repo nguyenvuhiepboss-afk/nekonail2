@@ -2,21 +2,27 @@ import type { AdminDatabase, AdminRepository, BillImage } from './d1.ts';
 import { ApiProblem, changed, digest, missing, readBody, requestKey, reused } from './http.ts';
 
 type Mime = 'image/jpeg' | 'image/webp';
-type ImageMetadata = { billId: string; imageId: string; digest: string; mime: string };
+type ImageMetadata = { billId: string; imageId: string; digest: string; mime: string; name?: string };
 export type StoredImage = ImageMetadata & { size: number };
-interface ImageStore {
+export interface ImageStore {
   head(id: string, requestId?: string): Promise<StoredImage | null>;
   put(id: string, bytes: Uint8Array<ArrayBuffer>, metadata: ImageMetadata, requestId?: string): Promise<StoredImage | null>;
   get(id: string, requestId?: string): Promise<(StoredImage & { body: ReadableStream }) | null>;
 }
 
-export type BillImageStore = ImageStore & (
-  { folderId: string; reserve(requestId?: string): Promise<string> } | { folderId?: undefined; reserve?: undefined }
-);
+export type DriveImageStore = ImageStore & {
+  folderId: string;
+  reserve(requestId?: string): Promise<string>;
+  forFolder?(id: string): DriveImageStore;
+};
+export type R2ImageStore = ImageStore & { folderId?: undefined; reserve?: undefined };
+export type BillImageStore = DriveImageStore | R2ImageStore;
+
+export type BillImageReaders = { r2?: R2ImageStore; drive?: DriveImageStore };
 
 export { googleDriveImages } from './drive-images.ts';
 
-export function r2PreviewImages(bucket: R2Bucket): BillImageStore {
+export function r2PreviewImages(bucket: R2Bucket): R2ImageStore {
   function metadata(object: R2Object): StoredImage {
     return {
       billId: object.customMetadata?.billId ?? '',
@@ -47,7 +53,7 @@ export function r2PreviewImages(bucket: R2Bucket): BillImageStore {
   };
 }
 
-function sameImage(actual: StoredImage, expected: StoredImage): boolean {
+export function sameImage(actual: StoredImage, expected: StoredImage): boolean {
   return actual.billId === expected.billId && actual.imageId === expected.imageId
     && actual.digest === expected.digest && actual.mime === expected.mime && actual.size === expected.size;
 }
@@ -64,6 +70,7 @@ export async function handleBillImage(
   request: Request, db: AdminDatabase, repository: AdminRepository, store: BillImageStore | undefined,
   billId: string, imageId: string, actor: string, requestId: string, now: Date,
   actorRole: 'admin' | 'staff' = 'admin',
+  readers?: BillImageReaders,
 ): Promise<Response> {
   let image = await repository.findBillImage(billId, imageId, actor, true);
   if (!image) {
@@ -72,6 +79,40 @@ export async function handleBillImage(
     }
     missing();
   }
+  const thumbnail = new URL(request.url).searchParams.get('variant') === 'thumbnail';
+  if (thumbnail && readers?.r2 && image.state === 'ready') {
+    const thumbnailId = 'thumbnail/' + imageId;
+    if (request.method === 'PUT') {
+      if (image.billStatus !== 'pending') changed();
+      if (requestKey(request) !== image.requestKey) reused();
+      const mime = request.headers.get('Content-Type');
+      if (mime !== 'image/jpeg') invalidImage();
+      const bytes = await readBody(request, 50_000);
+      assertBillImage(bytes, mime, 320);
+      const metadata = { billId, imageId, mime, digest: await digest(bytes) };
+      const stored = await readers.r2.put(thumbnailId, bytes, metadata) ?? await readers.r2.head(thumbnailId);
+      if (!stored || !sameImage(stored, { ...metadata, size: bytes.byteLength })) storeMismatch();
+      await db.prepare('UPDATE bill_images SET thumbnail_bytes = ? WHERE id = ? AND bill_id = ?')
+        .bind(stored.size, imageId, billId).all();
+      return Response.json({ data: { saved: true } });
+    }
+    const object = await readers.r2.get(thumbnailId);
+    if (object && object.billId === billId && object.imageId === imageId && object.mime === 'image/jpeg') {
+      return imageResponse(object.body, object.mime, object.size);
+    }
+    await object?.body.cancel().catch(() => {});
+  }
+  if (thumbnail && request.method === 'PUT') changed();
+
+  // A row keeps its original upload reservation and selects its own reader after archiving.
+  if (readers && image.driveFolderId) {
+    const drive = readers.drive;
+    store = drive && image.archiveRootId === drive.folderId
+      ? drive.forFolder?.(image.driveFolderId)
+      : drive;
+  } else if (readers && image.previewObjectId) {
+    store = readers.r2;
+  }
   if (!store) throw new ApiProblem(503, 'UNAVAILABLE', 'Chưa cấu hình kho ảnh.');
   const folder = store.folderId ?? null;
   const objectId = (record: typeof image) => folder === null ? record?.previewObjectId : record?.driveFileId;
@@ -79,15 +120,16 @@ export async function handleBillImage(
   if (request.method === 'GET') {
     if (image.state !== 'ready' || !savedId || image.driveFolderId !== folder || image.digest == null
         || image.mimeType == null || image.sizeBytes == null) imageMissing();
-    const object = await store.get(savedId, requestId);
-    if (!object) imageMissing();
-    if (!sameImage(object, { billId, imageId, digest: image.digest, mime: image.mimeType, size: image.sizeBytes })) {
-      await object.body.cancel().catch(() => {});
-      storeMismatch();
+    const expected = { billId, imageId, digest: image.digest, mime: image.mimeType, size: image.sizeBytes };
+    try {
+      return await readStoredImage(store, savedId, expected, requestId);
+    } catch (error) {
+      if (image.archiveRootId && image.previewObjectId && readers?.r2) {
+        // Cleanup keeps the original in R2 until after the Drive copy is verified again.
+        return readStoredImage(readers.r2, image.previewObjectId, expected, requestId).catch(() => { throw error; });
+      }
+      throw error;
     }
-    return new Response(object.body, {
-      headers: { 'Content-Type': image.mimeType, 'Content-Length': String(image.sizeBytes), 'Content-Disposition': 'inline' },
-    });
   }
 
   const key = requestKey(request);
@@ -117,7 +159,7 @@ export async function handleBillImage(
   const id = objectId(image);
   if (!image || !id || image.driveFolderId !== folder) changed();
   if (image.digest !== hash || image.requestKey !== key || image.mimeType !== mime || image.sizeBytes !== bytes.byteLength) reused();
-  if (image.state === 'ready') return imageDto(image);
+  if (image.state === 'ready') return imageDto(image, Boolean(readers?.r2));
   if (image.billStatus !== 'pending') changed();
 
   const column = folder === null ? 'preview_object_id' : 'drive_file_id';
@@ -150,11 +192,27 @@ export async function handleBillImage(
   ]);
   const current = await repository.findBillImage(billId, imageId, actor, true);
   if (!current || current.state !== 'ready') changed();
-  return imageDto(current);
+  return imageDto(current, Boolean(readers?.r2));
 }
 
-function imageDto({ id, billId, uploadKey, sortOrder, state }: BillImage) {
-  return Response.json({ data: { id, billId, uploadKey, sortOrder, state } });
+async function readStoredImage(store: ImageStore, id: string, expected: StoredImage, requestId: string) {
+  const object = await store.get(id, requestId);
+  if (!object) imageMissing();
+  if (!sameImage(object, expected)) {
+    await object.body.cancel().catch(() => {});
+    storeMismatch();
+  }
+  return imageResponse(object.body, expected.mime, expected.size);
+}
+
+function imageResponse(body: ReadableStream, mime: string, size: number) {
+  return new Response(body, {
+    headers: { 'Content-Type': mime, 'Content-Length': String(size), 'Content-Disposition': 'inline' },
+  });
+}
+
+function imageDto({ id, billId, uploadKey, sortOrder, state }: BillImage, thumbnailUpload: boolean) {
+  return Response.json({ data: { id, billId, uploadKey, sortOrder, state, ...(thumbnailUpload && { thumbnailUpload }) } });
 }
 
 function invalidImage(): never {
@@ -165,9 +223,9 @@ function safeDimensions(width: number, height: number): boolean {
   return width > 0 && height > 0 && width <= 1600 && height <= 1600;
 }
 
-function assertBillImage(bytes: Uint8Array<ArrayBuffer>, mime: Mime) {
+function assertBillImage(bytes: Uint8Array<ArrayBuffer>, mime: Mime, maxDimension = 1600) {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (!(mime === 'image/webp' ? validWebp(data) : validJpeg(data))) invalidImage();
+  if (!(mime === 'image/webp' ? validWebp(data) : validJpeg(data, maxDimension))) invalidImage();
 }
 
 function validWebp(data: DataView): boolean {
@@ -214,7 +272,7 @@ function validWebp(data: DataView): boolean {
   return hasFrame;
 }
 
-function validJpeg(data: DataView): boolean {
+function validJpeg(data: DataView, maxDimension: number): boolean {
   if (data.byteLength < 8 || data.getUint16(0) !== 0xffd8) return false;
   let dimensionsFound = false;
   let hasScan = false;
@@ -234,7 +292,10 @@ function validJpeg(data: DataView): boolean {
     if (length < 2 || offset + length > data.byteLength) return false;
     // Allow the frame, tables, scan and fixed JFIF/Adobe headers. Reject comments and other APP segments.
     if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
-      if (dimensionsFound || length < 11 || !safeDimensions(data.getUint16(offset + 5), data.getUint16(offset + 3))) return false;
+      if (dimensionsFound || length < 11) return false;
+      const height = data.getUint16(offset + 5);
+      const width = data.getUint16(offset + 3);
+      if (!width || !height || width > maxDimension || height > maxDimension) return false;
       dimensionsFound = true;
     } else if (marker === 0xe0) {
       if (length !== 16 || data.getUint32(offset + 2) !== 0x4a464946 || data.getUint8(offset + 6) !== 0

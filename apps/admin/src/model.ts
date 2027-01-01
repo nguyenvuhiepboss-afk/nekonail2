@@ -44,6 +44,7 @@ export interface BillImage {
   uploadKey: string;
   sortOrder: number;
   state: 'ready' | 'uploading' | 'failed';
+  thumbnailUpload?: boolean;
 }
 
 export interface Bill extends Omit<BillDraft, 'uploadKeys'> {

@@ -15,7 +15,7 @@ const photos = [1, 2].map((index) =>
   ),
 );
 
-function fixture(interruptAfterStore) {
+function fixture(interruptAfterStore, simulateImageFailure = true) {
   const sqlite = new DatabaseSync(':memory:');
   const folder = new URL('../migrations/', import.meta.url);
   for (const migration of readdirSync(folder).sort()) {
@@ -78,7 +78,7 @@ function fixture(interruptAfterStore) {
       if (stored.has(id)) return null;
       const value = { ...metadata, size: bytes.byteLength, bytes };
       stored.set(id, value);
-      if (loseStoredImageResponse && imageOrder.get(metadata.imageId).sort_order === 1) {
+      if (loseStoredImageResponse && !id.startsWith('thumbnail/') && imageOrder.get(metadata.imageId).sort_order === 1) {
         loseStoredImageResponse = false;
         throw new Error('Test interruption after storing the second image');
       }
@@ -93,11 +93,13 @@ function fixture(interruptAfterStore) {
       headers.set('Cookie', sessions.get(userId));
       const body = input.postDataBuffer() ?? undefined;
       const request = new Request(input.url(), { method, headers, body });
-      const path = new URL(input.url()).pathname;
+      const url = new URL(input.url());
+      const path = url.pathname;
+      const thumbnail = url.searchParams.get('variant') === 'thumbnail';
       if (method === 'GET' && path === '/api/bills') await billsReady;
-      if (method !== 'GET')
+      if (method !== 'GET' && !thumbnail)
         writes.push({ path, key: headers.get('idempotency-key'), body });
-      if (method === 'PUT' && path.includes('/images/')) {
+      if (simulateImageFailure && method === 'PUT' && !thumbnail && path.includes('/images/')) {
         const { sort_order: order } = imageOrder.get(path.split('/').at(-1));
         if (order === 0) await secondUploadStarted.promise;
         if (order === 1) {
@@ -112,7 +114,7 @@ function fixture(interruptAfterStore) {
         request,
         db,
         async () => new Response(null, { status: 404 }),
-        { phase2: true, images, now: () => fixedTime },
+        { phase2: true, images, imageReaders: { r2: images }, now: () => fixedTime },
       );
       if (
         loseAppointmentResponse &&
@@ -288,7 +290,7 @@ try {
         true,
       );
       assert.equal(
-        data.stored.size,
+        [...data.stored.keys()].filter((key) => !key.startsWith('thumbnail/')).length,
         interruptAfterStore ? 2 : 1,
         JSON.stringify(data.uploadResults),
       );
@@ -300,7 +302,11 @@ try {
         .getByLabel('Chọn lại đúng ảnh 2')
         .setInputFiles(photos[1]);
       await sheet(page).getByText('bill-2.webp').waitFor();
+      const thumbnailUploaded = page.waitForResponse((response) =>
+        response.request().method() === 'PUT' && response.url().endsWith('?variant=thumbnail'),
+      );
       await sheet(page).getByRole('button', { name: 'Thử tải ảnh 2' }).tap();
+      assert.equal((await thumbnailUploaded).status(), 200);
       await sheet(page)
         .getByRole('button', { name: 'Mở ảnh bill 2' })
         .waitFor();
@@ -315,7 +321,8 @@ try {
       );
       await enlarged.evaluate((img) => img.decode());
       await sheet(page).getByRole('button', { name: 'Thu gọn ảnh' }).tap();
-      assert.equal(data.stored.size, 2);
+      assert.equal([...data.stored.keys()].filter((key) => !key.startsWith('thumbnail/')).length, 2);
+      assert.ok([...data.stored.keys()].some((key) => key.startsWith('thumbnail/')));
       assert.equal(
         data.sqlite
           .prepare(
@@ -522,9 +529,17 @@ try {
 
 if (process.env.WEBKIT_PATH) {
   const safari = await webkit.launch({ executablePath: process.env.WEBKIT_PATH });
-  const data = fixture(false);
+  const data = fixture(false, false);
   try {
     const page = await safari.newPage({ ...devices['iPhone 11'], viewport: { width: 414, height: 896 } });
+    // WebKit's Playwright route does not expose request bodies backed by Blob.
+    await page.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        if (init?.body instanceof Blob) return send(input, { ...init, body: await init.body.arrayBuffer() });
+        return send(input, init);
+      };
+    });
     await page.clock.setFixedTime(fixedTime);
     await data.attach(page, 'u0');
     await page.goto(base);
@@ -548,7 +563,18 @@ if (process.env.WEBKIT_PATH) {
     await assertBillFieldsFit(sheet(page));
     await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).scrollIntoViewIfNeeded();
     assert.ok(await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).isVisible());
-    console.log('PASS WebKit 414px: sửa tên khách và ghi bill kiểu iPhone 11');
+    await sheet(page).getByRole('textbox', { name: 'Tổng tiền bill (đ)' }).pressSequentially('650');
+    await sheet(page).getByLabel('Nhân viên làm').selectOption('u1');
+    await sheet(page).getByLabel('Ảnh trong bill').setInputFiles(photos[0]);
+    const thumbnailUploaded = page.waitForResponse((response) =>
+      response.request().method() === 'PUT' && response.url().endsWith('?variant=thumbnail'),
+    );
+    await sheet(page).getByRole('button', { name: 'Ghi bill', exact: true }).tap();
+    assert.equal((await thumbnailUploaded).status(), 200);
+    await page.getByRole('button', { name: new RegExp(`#NK-.*${correctedName}`) }).tap();
+    await sheet(page).getByRole('button', { name: 'Mở ảnh bill 1' }).tap();
+    await sheet(page).getByAltText('Ảnh 1 trong bill, kích thước lớn').evaluate((image) => image.decode());
+    console.log('PASS WebKit 414px: sửa tên khách, ghi bill, tải ảnh thu nhỏ và xem ảnh đầy đủ trên iPhone 11 giả lập');
   } finally {
     await safari.close();
     data.sqlite.close();

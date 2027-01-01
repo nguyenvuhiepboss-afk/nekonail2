@@ -807,7 +807,10 @@ function ApiBillDetail({
         onApprove={approve}
         onCancel={cancel}
         demoPhoto={
-          canViewPhotos ? (imageId) => ({ url: billImageUrl(id, imageId) }) : undefined
+          canViewPhotos ? (imageId) => ({
+            url: billImageUrl(id, imageId),
+            previewUrl: billImageUrl(id, imageId, 'thumbnail'),
+          }) : undefined
         }
         uploadPhoto={
           upload && ((image, blob, key) => upload(id, image.id, blob, key))

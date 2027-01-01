@@ -5,9 +5,11 @@ import test from 'node:test';
 
 const migration = new URL('../migrations/0001_admin_foundation.sql', import.meta.url);
 const phase2Migration = new URL('../migrations/0002_admin_workflows.sql', import.meta.url);
+const driveReservationsMigration = new URL('../migrations/0003_drive_image_reservations.sql', import.meta.url);
 const appointmentNamesMigration = new URL('../migrations/0007_appointment_customer_names.sql', import.meta.url);
 const optionalPhoneMigration = new URL('../migrations/0009_optional_customer_phone.sql', import.meta.url);
 const billDepositMigration = new URL('../migrations/0011_bill_deposit.sql', import.meta.url);
+const billArchiveMigration = new URL('../migrations/0012_bill_image_archive.sql', import.meta.url);
 const fixture = new URL('../fixtures/admin-demo.sql', import.meta.url);
 
 function openDatabase(t) {
@@ -16,7 +18,9 @@ function openDatabase(t) {
   database.exec(readFileSync(migration, 'utf8'));
   database.exec(readFileSync(fixture, 'utf8'));
   database.exec(readFileSync(phase2Migration, 'utf8'));
+  database.exec(readFileSync(driveReservationsMigration, 'utf8'));
   database.exec(readFileSync(appointmentNamesMigration, 'utf8'));
+  database.exec(readFileSync(billArchiveMigration, 'utf8'));
   return database;
 }
 

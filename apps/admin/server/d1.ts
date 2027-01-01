@@ -121,6 +121,7 @@ interface ImageStorageRecord extends BillImage {
   mimeType: 'image/jpeg' | 'image/webp' | null;
   sizeBytes: number | null;
   driveFolderId?: string | null;
+  archiveRootId?: string | null;
   previewObjectId?: string | null;
   digest?: string | null;
   requestKey?: string | null;
@@ -602,7 +603,7 @@ export class AdminRepository {
     return this.db.prepare(`
       SELECT i.id, i.bill_id AS billId, i.upload_key AS uploadKey, i.sort_order AS sortOrder,
         i.state, i.drive_file_id AS driveFileId, i.mime_type AS mimeType, i.size_bytes AS sizeBytes
-        ${includeStorage ? ', i.preview_object_id AS previewObjectId, i.drive_folder_id AS driveFolderId, i.upload_digest AS digest, i.upload_request_key AS requestKey, b.status AS billStatus' : ''}
+        ${includeStorage ? ', i.preview_object_id AS previewObjectId, i.drive_folder_id AS driveFolderId, i.archive_root_id AS archiveRootId, i.upload_digest AS digest, i.upload_request_key AS requestKey, b.status AS billStatus' : ''}
       FROM bill_images i
       JOIN bills b ON b.id = i.bill_id
       JOIN users viewer ON viewer.id = ? AND viewer.is_active = 1
