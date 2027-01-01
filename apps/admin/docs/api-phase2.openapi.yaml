@@ -159,6 +159,27 @@ paths:
       responses:
         '200': *bill
         default: *error
+  /bills/{billId}/images:
+    parameters:
+      - { name: billId, in: path, required: true, schema: *id }
+    post:
+      operationId: reserveBillImage
+      description: Admin hoặc nhân viên phụ trách thêm một mục ảnh vào bill chờ duyệt. Sau đó dùng PUT để tải tệp vào mục ảnh vừa tạo. Tối đa 5 ảnh mỗi bill.
+      parameters: *writeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [uploadKey]
+              properties:
+                uploadKey: { type: string, pattern: '^[A-Za-z0-9._~-]{1,128}$' }
+      responses:
+        '200': *bill
+        '201': *bill
+        default: *error
   /bills/{billId}/images/{imageId}:
     parameters:
       - { name: billId, in: path, required: true, schema: *id }

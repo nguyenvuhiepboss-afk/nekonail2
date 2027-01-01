@@ -1,6 +1,7 @@
 import { AdminRepository, normalizeName, normalizePhone } from './d1.ts';
 import type { AdminDatabase, Appointment, D1Statement, User } from './d1.ts';
 import { ApiProblem, changed, digest, invalid, missing, reused } from './http.ts';
+import { MAX_BILL_IMAGES } from '../shared/bill-images.ts';
 
 type Value = string | number | null;
 type Query = [sql: string, ...values: Value[]];
@@ -243,6 +244,32 @@ export class AdminMutations {
     }
     if (await this.query([`SELECT id FROM bill_images WHERE upload_key IN (SELECT value FROM json_each(?)) LIMIT 1`,
       uploadKeys]).first()) reused();
+    changed();
+  }
+
+  async addBillImage(id: string, uploadKey: string, actorRole: 'admin' | 'staff') {
+    const isStaff = actorRole === 'staff';
+    const result = await this.execute('bill.image.add', 'bill', id, id, { uploadKey }, [
+      `EXISTS (SELECT 1 FROM bills b JOIN users u ON u.id = ?
+        WHERE b.id = ? AND b.status = 'pending' AND (u.role = 'admin' OR b.staff_id = u.id))
+       AND (SELECT count(*) FROM bill_images WHERE bill_id = ?) < ?
+       AND NOT EXISTS (SELECT 1 FROM bill_images WHERE upload_key = ?)`,
+      this.actor, id, id, MAX_BILL_IMAGES, uploadKey,
+    ], (attempt) => [
+      [`INSERT INTO bill_images (id, bill_id, upload_key, sort_order, uploaded_by)
+        SELECT ?, ?, ?, coalesce((SELECT max(sort_order) + 1 FROM bill_images WHERE bill_id = ?), 0), ?
+        WHERE ` + ownAttempt, crypto.randomUUID(), id, uploadKey, id, this.actor, attempt],
+    ], undefined, true);
+    if (result) return this.billResult(result, 201, isStaff);
+
+    const bill = await this.repository.getBill(id, isStaff ? { staffId: this.actor, maskPhones: true } : undefined);
+    if (!bill && isStaff) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+    if (!bill) missing();
+    if (bill.status !== 'pending') changed();
+    if (bill.images.length >= MAX_BILL_IMAGES) {
+      throw new ApiProblem(409, 'BILL_IMAGE_LIMIT', `Mỗi bill có tối đa ${MAX_BILL_IMAGES} ảnh.`);
+    }
+    if (await this.query(['SELECT id FROM bill_images WHERE upload_key = ?', uploadKey]).first()) reused();
     changed();
   }
 

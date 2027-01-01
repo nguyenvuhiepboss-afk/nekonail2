@@ -29,6 +29,7 @@ import {
   useFileUrl,
 } from './ui';
 import { actionError, useFormAction } from './useFormAction';
+import { MAX_BILL_IMAGES } from '../shared/bill-images';
 
 export type BillFilters = {
   period: Period;
@@ -449,7 +450,7 @@ export function CreateBill({
           hint={
             demo
               ? 'Chọn ảnh để xem trước trong bản mẫu.'
-              : 'Tối đa 5 ảnh JPEG, WebP hoặc PNG.'
+              : `Tối đa ${MAX_BILL_IMAGES} ảnh JPEG, WebP hoặc PNG.`
           }
         >
           <input
@@ -461,7 +462,7 @@ export function CreateBill({
               const selected = [...(event.target.files ?? [])];
               let message = '';
               try {
-                if (selected.length > 5) throw new Error('Chọn tối đa 5 ảnh.');
+                if (selected.length > MAX_BILL_IMAGES) throw new Error(`Chọn tối đa ${MAX_BILL_IMAGES} ảnh.`);
                 selected.forEach(validatePhoto);
               } catch (error) {
                 message =
@@ -556,6 +557,8 @@ export function BillDetail({
   onMove,
   onApprove,
   onCancel,
+  onAddPhoto,
+  reservePhoto,
   uploadPhoto,
   retryPhotos,
   demo = false,
@@ -566,6 +569,8 @@ export function BillDetail({
   onMove: (id: string) => void;
   onApprove?: () => Promise<void> | void;
   onCancel?: (reason: string) => Promise<void> | void;
+  onAddPhoto?: (file: File, key: string) => void;
+  reservePhoto?: (key: string) => Promise<BillImage>;
   uploadPhoto?: (
     image: BillImage,
     blob: Blob,
@@ -579,11 +584,45 @@ export function BillDetail({
   const position = queue.indexOf(bill.id);
   const pending = bill.status === 'pending';
   const approval = useFormAction();
+  const addingPhoto = useFormAction();
+  const [selection, setSelection] = useState<{ file: File; key: string }>();
+  const [addedRetries, setAddedRetries] = useState<Record<string, Blob>>({});
   const [cancelling, setCancelling] = useState(false);
   const [uploaded, setUploaded] = useState<Record<string, BillImage>>({});
   const images = bill.images.map((image) => uploaded[image.id] ?? image);
   const deposit = bill.depositVnd ?? 0;
   const balance = bill.totalAmountVnd - deposit;
+
+  async function uploadImage(upload: NonNullable<typeof uploadPhoto>, image: BillImage, blob: Blob, key: string) {
+    if (addedRetries[image.id]) addingPhoto.setError('');
+    const ready = await upload(image, blob, key);
+    setUploaded((current) => ({ ...current, [image.id]: ready }));
+    if (addedRetries[image.id]) {
+      setAddedRetries((current) => {
+        const next = { ...current };
+        delete next[image.id];
+        return next;
+      });
+    }
+  }
+
+  async function addSelectedPhoto(file: File, key: string) {
+    if (onAddPhoto) {
+      onAddPhoto(file, key);
+      setSelection(undefined);
+    } else if (reservePhoto && uploadPhoto) {
+      const blob = await preparePhoto(file);
+      const image = await reservePhoto(key);
+      setSelection(undefined);
+      if (image.state === 'ready') return;
+      try {
+        await uploadImage(uploadPhoto, image, blob, key);
+      } catch (error) {
+        setAddedRetries((current) => ({ ...current, [image.id]: blob }));
+        throw error;
+      }
+    }
+  }
 
   return (
     <>
@@ -647,15 +686,9 @@ export function BillDetail({
                   <PhotoUpload
                     key={image.id}
                     index={index + 1}
-                    original={retryPhotos?.get(image.id)}
+                    original={addedRetries[image.id] ?? retryPhotos?.get(image.id)}
                     originalKey={image.uploadKey}
-                    upload={async (blob, key) => {
-                      const ready = await uploadPhoto(image, blob, key);
-                      setUploaded((current) => ({
-                        ...current,
-                        [image.id]: ready,
-                      }));
-                    }}
+                    upload={(blob, key) => uploadImage(uploadPhoto, image, blob, key)}
                   />
                 ) : (
                   <span className="empty-slot" key={image.id}>
@@ -698,14 +731,53 @@ export function BillDetail({
       ) : (
         <p className="note">Bill này chưa có ảnh.</p>
       )}
+      {pending && (onAddPhoto || (reservePhoto && uploadPhoto)) && images.length < MAX_BILL_IMAGES && (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (selection) void addingPhoto.run(() => addSelectedPhoto(selection.file, selection.key));
+        }}>
+          <fieldset className="form-fields bill-add-photo" aria-busy={addingPhoto.busy}
+            disabled={addingPhoto.busy || approval.busy || cancelling}>
+            <Field label="Chọn ảnh thêm vào bill">
+              <input
+                type="file"
+                accept="image/jpeg,image/webp,image/png"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  addingPhoto.setError('');
+                  try {
+                    validatePhoto(file);
+                    setSelection({ file, key: selection?.key ?? crypto.randomUUID() });
+                  } catch (error) {
+                    addingPhoto.setError(actionError(error));
+                  }
+                }}
+              />
+            </Field>
+            {selection && <small className="bill-photo-name">{selection.file.name}</small>}
+            <div className="appointment-actions">
+              {selection && <button className="secondary" type="button" onClick={() => {
+                setSelection(undefined);
+                addingPhoto.setError('');
+              }}>Bỏ chọn</button>}
+              <button className="secondary" type="submit" disabled={!selection}>
+                {addingPhoto.busy ? 'Đang thêm ảnh…' : 'Thêm ảnh'}
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+      {addingPhoto.error && <p className="form-error" role="alert">{addingPhoto.error}</p>}
       {pending && (
-        <div aria-busy={approval.busy}>
+        <div aria-busy={approval.busy || addingPhoto.busy}>
           {position >= 0 && (
             <nav className="bill-review-nav" aria-label="Duyệt bill liên tiếp">
               <button
                 className="secondary"
                 type="button"
-                disabled={approval.busy || position === 0}
+                disabled={approval.busy || addingPhoto.busy || position === 0}
                 onClick={() => onMove(queue[position - 1])}
               >
                 ← Trước
@@ -716,7 +788,7 @@ export function BillDetail({
               <button
                 className="secondary"
                 type="button"
-                disabled={approval.busy || position === queue.length - 1}
+                disabled={approval.busy || addingPhoto.busy || position === queue.length - 1}
                 onClick={() => onMove(queue[position + 1])}
               >
                 Tiếp →
@@ -728,7 +800,7 @@ export function BillDetail({
               className="primary full approve-button"
               type="button"
               disabled={
-                approval.busy || images.some((image) => image.state !== 'ready')
+                approval.busy || addingPhoto.busy || !!selection || images.some((image) => image.state !== 'ready')
               }
               onClick={() => void approval.run(onApprove)}
             >
@@ -758,7 +830,7 @@ export function BillDetail({
           <button
             className="secondary full cancel-bill-button"
             type="button"
-            disabled={approval.busy}
+            disabled={approval.busy || addingPhoto.busy}
             onClick={() => setCancelling(true)}
           >
             {bill.status === 'approved' ? 'Hủy bill đã duyệt' : 'Hủy bill'}

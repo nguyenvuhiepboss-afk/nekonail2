@@ -1934,8 +1934,18 @@ dialog.modal:not([open]) {
   width: 100%;
 }
 
-.bill-photo-upload small {
+.bill-photo-upload small,
+.bill-photo-name {
   overflow-wrap: anywhere;
+}
+
+.bill-add-photo {
+  margin: 12px 0;
+}
+
+.bill-add-photo input {
+  min-width: 0;
+  width: 100%;
 }
 
 .account-row + .account-row {

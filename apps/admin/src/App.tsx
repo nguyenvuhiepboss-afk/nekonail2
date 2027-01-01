@@ -434,6 +434,7 @@ export default function App({
               onMove={(id) => setOverlay({ ...overlay, id })}
               revoke={session.revoke}
               canViewPhotos
+              reservePhoto={live?.actions.reserveBillImage}
               upload={live?.actions.upload}
               retryPhotos={overlay.retryPhotos}
               approve={
@@ -479,6 +480,7 @@ export default function App({
                 })}
                 queue={queue}
                 onMove={(id) => setOverlay({ ...overlay, id })}
+                onAddPhoto={(file, key) => demo.addBillPhoto(bill.id, file, key)}
                 onApprove={() => {
                   demo.approveBill(bill.id);
                   finishBillApproval('Đã duyệt bill mẫu.');
@@ -756,6 +758,7 @@ function ApiBillDetail({
   approve,
   cancel,
   canViewPhotos = false,
+  reservePhoto,
   upload,
   retryPhotos,
 }: {
@@ -766,6 +769,7 @@ function ApiBillDetail({
   approve?: () => Promise<void>;
   cancel?: (reason: string) => Promise<void>;
   canViewPhotos?: boolean;
+  reservePhoto?: AdminActions['reserveBillImage'];
   upload?: AdminActions['upload'];
   retryPhotos?: ReadonlyMap<string, Blob>;
 }) {
@@ -806,6 +810,13 @@ function ApiBillDetail({
         onMove={onMove}
         onApprove={approve}
         onCancel={cancel}
+        reservePhoto={reservePhoto && (async (key) => {
+          const { result: updated } = await reservePhoto(id, key);
+          setResult({ kind: 'ready', bill: updated });
+          const image = updated.images.find((row) => row.uploadKey === key);
+          if (!image) throw new Error('Không tìm thấy mục ảnh vừa thêm.');
+          return image;
+        })}
         demoPhoto={
           canViewPhotos ? (imageId) => ({
             url: billImageUrl(id, imageId),

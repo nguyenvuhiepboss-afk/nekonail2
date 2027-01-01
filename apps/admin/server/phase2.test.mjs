@@ -270,6 +270,34 @@ test('a lost response after storing the second image can be reconciled on retry'
   assert.equal(sqlite.prepare("SELECT count(*) n FROM audit_log WHERE action = 'bill.image.ready'").get().n, 2);
 });
 
+test('pending bills accept new images within the limit and keep the existing approval checks', async (t) => {
+  const { api, sqlite } = setup(t);
+  const { data: created } = await api('/bills', 'POST', bill, 'bill-without-photos');
+  const path = '/bills/' + created.id;
+  const add = (key, actor = 'demo-admin') => api(path + '/images', 'POST', { uploadKey: key }, key, actor);
+  assert.equal((await add('other-staff', 'u2')).status, 403);
+  assert.equal((await add('no-session', null)).status, 401);
+  const results = await Promise.all([add('first-new-image', 'u1'), add('first-new-image', 'u1')]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 201]);
+  const [first] = results[0].data.images;
+  assert.equal(first.sortOrder, 0);
+  assert.equal(results[1].data.images[0].id, first.id);
+  assert.equal((await api(path + '/approve', 'POST', {}, 'approve-with-extra')).error.code, 'BILL_IMAGES_NOT_READY');
+
+  const more = await Promise.all(Array.from({ length: 5 }, (_, index) => add(`additional-${index}`)));
+  assert.equal(more.filter(({ status }) => status === 201).length, 4);
+  assert.equal(more.find(({ status }) => status === 409).error.code, 'BILL_IMAGE_LIMIT');
+  const { data: pending } = await api(path);
+  assert.deepEqual(pending.images.map(({ sortOrder }) => sortOrder), [0, 1, 2, 3, 4]);
+  for (const image of pending.images) {
+    assert.equal((await api(`${path}/images/${image.id}`, 'PUT', photo, image.uploadKey, 'u1')).status, 200);
+  }
+  assert.equal((await api(path + '/approve', 'POST', {}, 'approve-with-extra')).status, 200);
+  assert.equal((await add('after-approval')).error.code, 'STATE_CHANGED');
+  assert.equal((await api('/bills/b3/images', 'POST', { uploadKey: 'cancelled-image' }, 'cancelled-image')).error.code, 'STATE_CHANGED');
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'bill.image.add' AND entity_id = ?").get(created.id).n, 5);
+});
+
 test('image paths enforce session, record links, file signatures and size', async (t) => {
   const { api } = setup(t);
   assert.equal((await api('/bills/b2/images/i1', 'GET', undefined, undefined, null)).status, 401);

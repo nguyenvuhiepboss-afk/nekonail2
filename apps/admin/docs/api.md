@@ -32,6 +32,7 @@ Thành công 200, tạo mới 201, bọc trong {data}. Danh sách trả data={it
 | POST /bills | appointmentId,staffId,businessDate,totalAmountVnd,paymentMethod,uploadKeys? (0-5 chuỗi khác nhau, theo thứ tự trong bản thử) | Bill pending kèm các Image |
 | POST /bills/{id}/approve | {} | Bill |
 | POST /bills/{id}/cancel | reason (chuỗi bắt buộc) | Bill |
+| POST /bills/{id}/images | `{uploadKey}`. Admin hoặc nhân viên phụ trách thêm một mục ảnh vào bill `pending`, tối đa 5 ảnh | Bill kèm mục ảnh mới, dùng ID của mục đó để tải tệp qua PUT |
 | PUT hoặc GET /bills/{billId}/images/{imageId} | PUT gửi nhị phân JPEG/WebP tối đa 5.000.000 byte mỗi ảnh trong bản thử | PUT trả Image, GET trả luồng ảnh trực tiếp |
 | GET /customers | q? | trang Customer kèm latestSource,visitCount,totalVnd |
 | GET /customers/{id} | | {customer,appointments,bills,cancellations} theo ID, tách lịch hủy |

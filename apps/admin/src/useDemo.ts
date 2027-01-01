@@ -18,6 +18,7 @@ import {
   type User,
 } from './model';
 import type { AccountDraft, AppointmentChange } from './adminApi';
+import { MAX_BILL_IMAGES } from '../shared/bill-images';
 
 const demoImages: Record<string, string> = { i1: imageOne, i2: imageTwo };
 const imageUrl = (id: string): string | undefined => demoImages[id];
@@ -189,6 +190,25 @@ export function useDemo() {
     return id;
   }
 
+  function addBillPhoto(billId: string, file: File, uploadKey: string) {
+    const bill = data.bills.find((row) => row.id === billId);
+    if (!bill || bill.status !== 'pending' || bill.images.length >= MAX_BILL_IMAGES) return;
+    const image: BillImage = {
+      id: crypto.randomUUID(),
+      billId,
+      uploadKey,
+      sortOrder: (bill.images.at(-1)?.sortOrder ?? -1) + 1,
+      state: 'ready',
+    };
+    setData((current) => ({
+      ...current,
+      bills: current.bills.map((row) => row.id === billId
+        ? { ...row, images: [...row.images, image] }
+        : row),
+    }));
+    setFiles((current) => ({ ...current, [image.id]: file }));
+  }
+
   function approveBill(id: string) {
     const approvedAt = new Date().toISOString();
     setData((current) => ({
@@ -279,6 +299,7 @@ export function useDemo() {
     addAppointment,
     changeAppointment,
     addBill,
+    addBillPhoto,
     approveBill,
     cancelBill,
     addUser,

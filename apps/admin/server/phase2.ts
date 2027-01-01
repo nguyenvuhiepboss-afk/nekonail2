@@ -3,6 +3,7 @@ import { ApiProblem, idPattern, invalid, isDate, jsonBody, keyPattern, missing, 
 import { handleBillImage } from './images.ts';
 import type { BillImageReaders, BillImageStore } from './images.ts';
 import { AdminMutations, rateLimitWrite } from './mutations.ts';
+import { MAX_BILL_IMAGES } from '../shared/bill-images.ts';
 
 export interface Phase2Options {
   phase2?: boolean;
@@ -66,7 +67,7 @@ export function oneOf<T extends string>(value: unknown, field: string, allowed: 
 
 function uploadKeys(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 5 || new Set(value).size !== value.length
+  if (!Array.isArray(value) || value.length > MAX_BILL_IMAGES || new Set(value).size !== value.length
       || !value.every((key) => typeof key === 'string' && keyPattern.test(key))) invalid('uploadKeys');
   return value;
 }
@@ -112,10 +113,11 @@ export async function handlePhase2(
   }
   const appointment = path.match(/^\/api\/appointments\/([^/]+)(\/cancel)?$/);
   const billState = path.match(/^\/api\/bills\/([^/]+)\/(approve|cancel)$/);
+  const billImages = path.match(/^\/api\/bills\/([^/]+)\/images$/);
   const image = path.match(/^\/api\/bills\/([^/]+)\/images\/([^/]+)$/);
   const newAppointment = path === '/api/appointments' && method === 'POST';
   const newBill = path === '/api/bills' && method === 'POST';
-  if (!newAppointment && !newBill && !appointment && !billState && !image) return;
+  if (!newAppointment && !newBill && !appointment && !billState && !billImages && !image) return;
 
   const now = options.now?.() ?? new Date();
   if (image) {
@@ -139,10 +141,20 @@ export async function handlePhase2(
     allow(method, 'POST');
     if (!idPattern.test(billState[1])) missing();
   }
-  if (isStaff && !newBill && !newAppointment) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
+  if (billImages) {
+    allow(method, 'POST');
+    if (!idPattern.test(billImages[1])) missing();
+  }
+  if (isStaff && !newBill && !newAppointment && !billImages) throw new ApiProblem(403, 'FORBIDDEN', 'Tài khoản chưa được cấp quyền.');
 
   await rateLimitWrite(db, actor, now);
   const mutations = new AdminMutations(db, repository, actor, requestId, requestKey(request), now);
+  if (billImages) {
+    const { uploadKey } = await jsonBody(request, ['uploadKey']);
+    if (typeof uploadKey !== 'string' || !keyPattern.test(uploadKey)) invalid('uploadKey');
+    if (!options.images) throw new ApiProblem(503, 'UNAVAILABLE', 'Chưa cấu hình kho ảnh.');
+    return mutations.addBillImage(billImages[1], uploadKey, actorRole);
+  }
   if (newAppointment) {
     const body = await jsonBody(request, ['fullName', 'phoneRaw', 'customerId', ...appointmentFields]);
     if (isStaff && body.customerId !== undefined) {
