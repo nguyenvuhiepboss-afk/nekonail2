@@ -59,6 +59,10 @@ for (const trigger of document.querySelectorAll<HTMLAnchorElement>('a[data-dialo
   });
 }
 
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-dialog-close]')) {
+  button.addEventListener('click', () => button.closest('dialog')?.close());
+}
+
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-address]')) {
   if (!navigator.clipboard?.writeText) continue;
 
