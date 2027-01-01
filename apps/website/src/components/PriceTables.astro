@@ -46,6 +46,6 @@ const options = [
   </aside>
 </div>
 <dialog id="price-lightbox" class="price-lightbox" aria-label={menuAlt}>
-  <form method="dialog"><button class="dialog-close" type="submit" aria-label={uiCopy.close[locale]} autofocus>×</button></form>
+  <button class="dialog-close" type="button" data-dialog-close aria-label={uiCopy.close[locale]} autofocus>×</button>
   <img src={priceMenu.src} width={priceMenu.width} height={priceMenu.height} alt={menuAlt} loading="lazy" />
 </dialog>

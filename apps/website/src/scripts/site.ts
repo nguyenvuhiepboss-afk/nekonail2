@@ -48,7 +48,7 @@ for (const trigger of document.querySelectorAll<HTMLAnchorElement>('a[data-dialo
       if (selectedImage && selectedName) {
         const thumbnail = preview.querySelector('img');
         const name = preview.querySelector('[data-look-name]');
-        if (thumbnail && name) {
+           if (thumbnail && name) {
           thumbnail.src = selectedImage.src;
           name.textContent = selectedName.textContent;
         }
@@ -57,6 +57,10 @@ for (const trigger of document.querySelectorAll<HTMLAnchorElement>('a[data-dialo
     event.preventDefault();
     dialog.showModal();
   });
+}
+
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-dialog-close]')) {
+  button.addEventListener('click', () => button.closest('dialog')?.close());
 }
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-address]')) {

@@ -23,7 +23,7 @@ const description = (id === 'booking' ? uiCopy.bookingCopy : uiCopy.courseModalC
 </section>
 
 <dialog id={`${id}-dialog`} aria-labelledby={`${id}-dialog-title`} aria-describedby={`${id}-dialog-description`}>
-  <form method="dialog"><button class="dialog-close" type="submit" aria-label={uiCopy.close[locale]} autofocus>×</button></form>
+  <button class="dialog-close" type="button" data-dialog-close aria-label={uiCopy.close[locale]} autofocus>×</button>
   <h2 id={`${id}-dialog-title`}>{title}</h2>
   <p id={`${id}-dialog-description`}>{description}</p>
   {looks.length > 0 && (
