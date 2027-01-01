@@ -48,7 +48,7 @@ for (const trigger of document.querySelectorAll<HTMLAnchorElement>('a[data-dialo
       if (selectedImage && selectedName) {
         const thumbnail = preview.querySelector('img');
         const name = preview.querySelector('[data-look-name]');
-           if (thumbnail && name) {
+        if (thumbnail && name) {
           thumbnail.src = selectedImage.src;
           name.textContent = selectedName.textContent;
         }
