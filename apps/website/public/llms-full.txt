@@ -38,7 +38,7 @@ The page introduces two paths, personal nail practice and a foundation for profe
 
 ## Articles
 
-Only articles marked published appear publicly (25 articles synced with https://nekonail.vn/sitemap.xml on 2026-12-31):
+Only articles marked published appear publicly (26 articles synced with https://nekonail.vn/sitemap.xml on 2027-01-01):
 - https://nekonail.vn/cam-nang/ba-cau-hoi-truoc-khi-lam-nail/
 - https://nekonail.vn/cam-nang/cham-soc-mong-gel-hang-ngay/
 - https://nekonail.vn/cam-nang/chon-tiem-nail-chua-boc-qua-anh/
@@ -51,6 +51,7 @@ Only articles marked published appear publicly (25 articles synced with https://
 - https://nekonail.vn/cam-nang/lam-nail-mat-bao-lau/
 - https://nekonail.vn/cam-nang/lan-dau-di-lam-nail/
 - https://nekonail.vn/cam-nang/mat-meo-hay-trang-guong-cho-mong-that/
+- https://nekonail.vn/cam-nang/mau-nail-di-hoc-don-gian/
 - https://nekonail.vn/cam-nang/mau-nail-di-lam-cong-so/
 - https://nekonail.vn/cam-nang/mau-nail-di-tiec-theo-vay/
 - https://nekonail.vn/cam-nang/mau-nail-mong-that-ngan/
