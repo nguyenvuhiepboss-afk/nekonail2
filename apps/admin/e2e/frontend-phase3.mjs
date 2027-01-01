@@ -176,8 +176,7 @@ try {
         .tap();
       await page.getByRole('dialog').getByRole('button', { name: 'Duyệt bill', exact: true }).tap();
       await page.getByText('Đã duyệt bill.', { exact: true }).waitFor();
-      const dialogClose = page.getByRole('dialog').getByRole('button', { name: 'Đóng' });
-      await dialogClose.tap();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
       await nav('Báo cáo').tap();
       await page.getByRole('button', { name: 'Theo tháng' }).tap();
       await page.locator('#sales-panel .metric').first().getByText('420.003đ').waitFor();

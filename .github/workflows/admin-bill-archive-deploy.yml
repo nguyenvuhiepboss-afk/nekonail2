@@ -1,0 +1,77 @@
+name: Deploy Neko Nail Bill Image Archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Môi trường Admin đã phát hành
+        type: choice
+        required: true
+        options: [preview, production]
+      commit_sha:
+        description: SHA đầy đủ đang chạy trên Pages của môi trường đã chọn
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nekonail-bill-image-archive-${{ inputs.target }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: be09132a60d74294677265efd21b39ca
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the Pages release
+        env:
+          TARGET: ${{ inputs.target }}
+          TARGET_SHA: ${{ inputs.commit_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+        run: |
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$TARGET_SHA" HEAD
+          if [[ "$TARGET" == preview ]]; then branch=preview; else branch=main; fi
+          curl --silent --show-error --fail \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/nekonail-admin/deployments?per_page=30" \
+            | jq --exit-status --arg target "$TARGET" --arg branch "$branch" --arg sha "$TARGET_SHA" '
+              [.result[] | select(.environment == $target and .latest_stage.status == "success"
+                and .deployment_trigger.metadata.branch == $branch)]
+              | max_by(.created_on)
+              | .deployment_trigger.metadata.commit_hash == $sha'
+          git checkout --detach "$TARGET_SHA"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Verify bindings and deploy the archive Worker
+        working-directory: apps/admin
+        env:
+          TARGET: ${{ inputs.target }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEKO_ADMIN_CLOUDFLARE_TOKEN }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          config=(--config wrangler.bill-image-archive.jsonc)
+          if [[ "$TARGET" == preview ]]; then config+=(--env preview); else config+=(--env=); fi
+          npx --yes wrangler@4.176.0 secret list "${config[@]}" --format json \
+            | jq --exit-status '
+              ["DRIVE_BILL_FOLDER_ID", "DRIVE_CLIENT_ID", "DRIVE_CLIENT_SECRET", "DRIVE_REFRESH_TOKEN"] -
+              map(.name) | length == 0'
+          npx --yes wrangler@4.176.0 deploy "${config[@]}"

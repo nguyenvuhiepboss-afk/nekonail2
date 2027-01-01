@@ -1,5 +1,12 @@
 import { ApiProblem, idPattern } from './http.ts';
-import type { BillImageStore, StoredImage } from './images.ts';
+import type { DriveImageStore, StoredImage } from './images.ts';
+
+export interface DriveImageEnv {
+  DRIVE_BILL_FOLDER_ID?: string;
+  DRIVE_CLIENT_ID?: string;
+  DRIVE_CLIENT_SECRET?: string;
+  DRIVE_REFRESH_TOKEN?: string;
+}
 
 interface DriveCredentials {
   clientId: string;
@@ -9,6 +16,7 @@ interface DriveCredentials {
 
 interface DriveFile {
   id?: string;
+  name?: string;
   parents?: string[];
   trashed?: boolean;
   sha256Checksum?: string;
@@ -72,11 +80,24 @@ function denied(): never {
   throw new ApiProblem(502, 'DRIVE_DENIED', 'Không thể xác minh quyền hoặc nội dung trong kho ảnh.');
 }
 
+export type ArchiveDriveStore = DriveImageStore & {
+  forFolder(id: string): DriveImageStore;
+  ensureFolder(id: string, parent: string, name: string, requestId: string): Promise<void>;
+};
+
+export function configuredDriveImages(env: DriveImageEnv): ArchiveDriveStore | undefined {
+  const { DRIVE_BILL_FOLDER_ID: folderId, DRIVE_CLIENT_ID: clientId,
+    DRIVE_CLIENT_SECRET: clientSecret, DRIVE_REFRESH_TOKEN: refreshToken } = env;
+  if (folderId && idPattern.test(folderId) && clientId && clientSecret && refreshToken) {
+    return googleDriveImages(folderId, { clientId, clientSecret, refreshToken });
+  }
+}
+
 export function googleDriveImages(
-  folderId: string,
+  rootFolderId: string,
   credentials: DriveCredentials,
   send: typeof fetch = defaultSend,
-): BillImageStore {
+): ArchiveDriveStore {
   let token: Promise<string> | undefined;
 
   async function call(step: DriveStep, url: string, init: RequestInit = {}, requestId?: string) {
@@ -158,7 +179,7 @@ export function googleDriveImages(
     return denied();
   }
 
-  function verified(step: DriveStep, file: DriveFile, id: string, requestId?: string, httpStatus?: number): StoredImage {
+  function verified(step: DriveStep, file: DriveFile, id: string, folderId: string, requestId?: string, httpStatus?: number): StoredImage {
     const { appProperties, sha256Checksum, mimeType } = file;
     const size = Number(file.size);
     if (file.id !== id || file.trashed !== false || file.parents?.length !== 1 || file.parents[0] !== folderId
@@ -174,74 +195,96 @@ export function googleDriveImages(
     return api + '/' + encodeURIComponent(id) + '?' + fileOptions;
   }
 
-  async function head(id: string, requestId?: string) {
-    const response = await request('head', fileUrl(id) + '&fields=' + fields, {}, requestId);
-    if (response.status === 404) {
+  async function ensureFolder(id: string, parent: string, name: string, requestId: string) {
+    const mimeType = 'application/vnd.google-apps.folder';
+    const folderFields = 'id,name,parents,mimeType,trashed';
+    const query = fileOptions + '&fields=' + folderFields;
+    let response = await request('put', api + '?' + query, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name, mimeType, parents: [parent] }),
+    }, requestId);
+    if (response.status === 409) {
       await response.body?.cancel().catch(() => {});
-      return null;
+      response = await request('head', api + '/' + encodeURIComponent(id) + '?' + query, {}, requestId);
     }
-    if (!response.ok) await reject('head', response, requestId);
-    return verified('head', await readJson<DriveFile>('head', response, requestId), id, requestId, response.status);
+    if (!response.ok) await reject('put', response, requestId);
+    const file = await readJson<DriveFile>('put', response, requestId);
+    if (file.id !== id || file.name !== name || file.mimeType !== mimeType || file.trashed !== false
+        || file.parents?.length !== 1 || file.parents[0] !== parent) denied();
   }
 
-  return {
-    folderId,
-    async reserve(requestId) {
-      const response = await request('reserve', api + '/generateIds?count=1&space=drive&type=files', {}, requestId);
-      if (!response.ok) await reject('reserve', response, requestId);
-      const { ids } = await readJson<{ ids?: string[] }>('reserve', response, requestId);
-      const id = ids?.[0];
-      if (!id || !idPattern.test(id)) {
-        logDriveError('reserve', 'missing_id', requestId, response.status);
-        denied();
-      }
-      return id;
-    },
-    head,
-    async put(id, bytes, attributes, requestId) {
-      const boundary = crypto.randomUUID();
-      const metadata = {
-        id, name: crypto.randomUUID() + (attributes.mime === 'image/jpeg' ? '.jpg' : '.webp'),
-        parents: [folderId], mimeType: attributes.mime,
-        appProperties: { billId: attributes.billId, imageId: attributes.imageId, digest: attributes.digest },
-      };
-      const body = new Blob([
-        '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
-        JSON.stringify(metadata),
-        '\r\n--' + boundary + '\r\nContent-Type: ' + attributes.mime + '\r\n\r\n',
-        bytes, '\r\n--' + boundary + '--\r\n',
-      ]);
-      const response = await request('put', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&'
-        + fileOptions + '&fields=' + fields, {
-        method: 'POST',
-        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
-        body,
-      }, requestId);
-      if (response.status === 409) {
-        await response.body?.cancel().catch(() => {});
-        return null;
-      }
-      if (!response.ok) await reject('put', response, requestId);
-      return verified('put', await readJson<DriveFile>('put', response, requestId), id, requestId, response.status);
-    },
-    async get(id, requestId) {
-      const metadata = await head(id, requestId);
-      if (!metadata) return null;
-      const response = await request('get', fileUrl(id) + '&alt=media', {}, requestId);
+  function forFolder(folderId: string): DriveImageStore {
+    async function head(id: string, requestId?: string) {
+      const response = await request('head', fileUrl(id) + '&fields=' + fields, {}, requestId);
       if (response.status === 404) {
         await response.body?.cancel().catch(() => {});
         return null;
       }
-      const length = response.headers.get('Content-Length');
-      if (response.status !== 200 || !response.body || (length !== null && Number(length) !== metadata.size)) {
-        if (response.status === 200) {
-          await response.body?.cancel().catch(() => {});
-          logDriveError('get', 'invalid_stream', requestId, response.status);
+      if (!response.ok) await reject('head', response, requestId);
+      return verified('head', await readJson<DriveFile>('head', response, requestId), id, folderId, requestId, response.status);
+    }
+
+    return {
+      folderId,
+      async reserve(requestId) {
+        const response = await request('reserve', api + '/generateIds?count=1&space=drive&type=files', {}, requestId);
+        if (!response.ok) await reject('reserve', response, requestId);
+        const { ids } = await readJson<{ ids?: string[] }>('reserve', response, requestId);
+        const id = ids?.[0];
+        if (!id || !idPattern.test(id)) {
+          logDriveError('reserve', 'missing_id', requestId, response.status);
           denied();
         }
-        return reject('get', response, requestId);
-      }
-      return { ...metadata, body: response.body };
-    },
-  };
+        return id;
+      },
+      head,
+      async put(id, bytes, attributes, requestId) {
+        const boundary = crypto.randomUUID();
+        const metadata = {
+          id, name: (attributes.name ?? crypto.randomUUID()) + (attributes.mime === 'image/jpeg' ? '.jpg' : '.webp'),
+          parents: [folderId], mimeType: attributes.mime,
+          appProperties: { billId: attributes.billId, imageId: attributes.imageId, digest: attributes.digest },
+        };
+        const body = new Blob([
+          '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
+          JSON.stringify(metadata),
+          '\r\n--' + boundary + '\r\nContent-Type: ' + attributes.mime + '\r\n\r\n',
+          bytes, '\r\n--' + boundary + '--\r\n',
+        ]);
+        const response = await request('put', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&'
+          + fileOptions + '&fields=' + fields, {
+          method: 'POST',
+          headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+          body,
+        }, requestId);
+        if (response.status === 409) {
+          await response.body?.cancel().catch(() => {});
+          return null;
+        }
+        if (!response.ok) await reject('put', response, requestId);
+        return verified('put', await readJson<DriveFile>('put', response, requestId), id, folderId, requestId, response.status);
+      },
+      async get(id, requestId) {
+        const metadata = await head(id, requestId);
+        if (!metadata) return null;
+        const response = await request('get', fileUrl(id) + '&alt=media', {}, requestId);
+        if (response.status === 404) {
+          await response.body?.cancel().catch(() => {});
+          return null;
+        }
+        const length = response.headers.get('Content-Length');
+        if (response.status !== 200 || !response.body || (length !== null && Number(length) !== metadata.size)) {
+          if (response.status === 200) {
+            await response.body?.cancel().catch(() => {});
+            logDriveError('get', 'invalid_stream', requestId, response.status);
+            denied();
+          }
+          return reject('get', response, requestId);
+        }
+        return { ...metadata, body: response.body };
+      },
+    };
+  }
+  return { ...forFolder(rootFolderId), forFolder, ensureFolder };
 }

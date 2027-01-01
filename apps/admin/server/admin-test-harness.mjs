@@ -74,13 +74,14 @@ export function setup(t, options = {}) {
     const headers = new Headers({ Origin: origin });
     if (sessions.has(subject)) headers.set('Cookie', sessions.get(subject));
     if (key) headers.set('Idempotency-Key', key);
-    if (payload !== undefined) headers.set('Content-Type', method === 'PUT' ? 'image/webp' : 'application/json');
+    if (payload !== undefined) headers.set('Content-Type',
+      method === 'PUT' ? (payload instanceof Blob ? payload.type : 'image/webp') : 'application/json');
     const body = payload === undefined || method === 'PUT' ? payload : JSON.stringify(payload);
     const response = await request('/api' + path, { method, headers, body });
     const value = response.headers.get('Content-Type')?.includes('json') ? await response.json() : await response.arrayBuffer();
     return { status: response.status, ...value, bytes: value instanceof ArrayBuffer ? value : undefined, headers: response.headers };
   }
 
-  return { api, sqlite, images, request };
+  return { api, db, sqlite, images, request, stored };
 }
 

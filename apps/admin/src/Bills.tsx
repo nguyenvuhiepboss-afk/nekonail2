@@ -535,7 +535,7 @@ function BillPhoto({
         </span>
       ) : (
         <img
-          src={url}
+          src={source.previewUrl ?? url}
           alt={`Ảnh ${index} trong bill`}
           width={110}
           height={100}
@@ -547,7 +547,7 @@ function BillPhoto({
   );
 }
 
-type DemoPhotoSource = { file?: File; url?: string };
+type DemoPhotoSource = { file?: File; url?: string; previewUrl?: string };
 
 export function BillDetail({
   bill,
@@ -574,7 +574,7 @@ export function BillDetail({
   retryPhotos?: ReadonlyMap<string, Blob>;
   demo?: boolean;
 }) {
-  const [photo, setPhoto] = useState<{ url: string; index: number }>();
+  const [photo, setPhoto] = useState<{ url: string; index: number; unavailable?: boolean }>();
   const photoToggle = useRef<HTMLButtonElement>(null);
   const position = queue.indexOf(bill.id);
   const pending = bill.status === 'pending';
@@ -677,10 +677,16 @@ export function BillDetail({
                 >
                   Thu gọn ảnh
                 </button>
-                <img
-                  src={photo.url}
-                  alt={`Ảnh ${photo.index} trong bill, kích thước lớn`}
-                />
+                {photo.unavailable ? (
+                  <p role="status">Ảnh kích thước lớn tạm thời không khả dụng.</p>
+                ) : (
+                  <img
+                    src={photo.url}
+                    alt={`Ảnh ${photo.index} trong bill, kích thước lớn`}
+                    onError={() => setPhoto((current) =>
+                      current?.url === photo.url ? { ...current, unavailable: true } : current)}
+                  />
+                )}
               </div>
             )}
           </>

@@ -264,7 +264,13 @@ export default function App({
     else demo?.addAppointment(draft);
   }
 
-  function afterApproval(
+  function finishBillApproval(message: string) {
+    fallbackFocus.current = filters.status === 'pending';
+    close();
+    notify(message);
+  }
+
+  function afterPendingBillCancellation(
     billId: string,
     queue: string[],
     bills: WorkspaceData['bills'],
@@ -433,10 +439,9 @@ export default function App({
               approve={
                 live && !isStaff
                   ? async () => {
-                      const { data: refreshed, alreadyApproved } =
+                      const { alreadyApproved } =
                         await live.actions.approveBill(overlay.id);
-                      afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
-                      notify(
+                      finishBillApproval(
                         alreadyApproved
                           ? 'Bill đã được duyệt ở phiên khác.'
                           : 'Đã duyệt bill.',
@@ -455,7 +460,7 @@ export default function App({
                         close();
                         notify('Đã hủy bill đã duyệt.');
                       } else {
-                        afterApproval(overlay.id, queue, refreshed?.bills ?? data.bills);
+                        afterPendingBillCancellation(overlay.id, queue, refreshed?.bills ?? data.bills);
                         notify('Đã hủy bill.');
                       }
                     }
@@ -476,8 +481,7 @@ export default function App({
                 onMove={(id) => setOverlay({ ...overlay, id })}
                 onApprove={() => {
                   demo.approveBill(bill.id);
-                  afterApproval(bill.id, queue, data.bills);
-                  notify('Đã duyệt bill mẫu.');
+                  finishBillApproval('Đã duyệt bill mẫu.');
                 }}
                 onCancel={(reason) => {
                   const wasApproved = bill.status === 'approved';
@@ -487,7 +491,7 @@ export default function App({
                     close();
                     notify('Đã hủy bill đã duyệt mẫu.');
                   } else {
-                    afterApproval(bill.id, queue, data.bills);
+                    afterPendingBillCancellation(bill.id, queue, data.bills);
                     notify('Đã hủy bill mẫu.');
                   }
                 }}
@@ -803,7 +807,10 @@ function ApiBillDetail({
         onApprove={approve}
         onCancel={cancel}
         demoPhoto={
-          canViewPhotos ? (imageId) => ({ url: billImageUrl(id, imageId) }) : undefined
+          canViewPhotos ? (imageId) => ({
+            url: billImageUrl(id, imageId),
+            previewUrl: billImageUrl(id, imageId, 'thumbnail'),
+          }) : undefined
         }
         uploadPhoto={
           upload && ((image, blob, key) => upload(id, image.id, blob, key))

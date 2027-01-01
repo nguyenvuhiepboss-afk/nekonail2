@@ -243,8 +243,8 @@ const appointmentPath = (id: string) =>
 const billPath = (id: string) => `bills/${encodeURIComponent(id)}`;
 const imagePath = (billId: string, imageId: string) =>
   `${billPath(billId)}/images/${encodeURIComponent(imageId)}`;
-export const billImageUrl = (billId: string, imageId: string) =>
-  `/api/${imagePath(billId, imageId)}`;
+export const billImageUrl = (billId: string, imageId: string, variant?: 'thumbnail') =>
+  `/api/${imagePath(billId, imageId)}${variant ? '?variant=thumbnail' : ''}`;
 
 export async function getStaff(signal: AbortSignal) {
   const { items } = await read<{ items: StaffMember[] }>('staff', signal);
@@ -320,6 +320,13 @@ export const uploadBillImage = (
   signal: AbortSignal,
 ) =>
   read<BillImage>(imagePath(billId, imageId), signal, {
+    method: 'PUT',
+    key,
+    body,
+  });
+
+export const uploadBillThumbnail = (billId: string, imageId: string, body: Blob, key: string, signal: AbortSignal) =>
+  read<{ saved: boolean }>(imagePath(billId, imageId) + '?variant=thumbnail', signal, {
     method: 'PUT',
     key,
     body,
