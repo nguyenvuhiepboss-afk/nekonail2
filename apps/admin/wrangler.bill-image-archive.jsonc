@@ -6,8 +6,8 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true },
-  // Bắt đầu lúc 02:00 giờ Việt Nam. Chia ảnh thành lô nhỏ đến hết 06:55.
-  "triggers": { "crons": ["*/5 19-23 * * *"] },
+  // Production chạy một lượt mỗi ngày lúc 02:00 giờ Việt Nam.
+  "triggers": { "crons": ["0 19 * * *"] },
   "d1_databases": [{
     "binding": "DB",
     "database_name": "nekonail-admin-production",
