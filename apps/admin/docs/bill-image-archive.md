@@ -2,7 +2,7 @@
 
 Ảnh mới được lưu vào R2 khi Pages có binding `PREVIEW_BILL_IMAGES` và `BILL_IMAGE_BACKEND=r2`. API giữ ảnh riêng tư và chọn kho theo từng bản ghi D1. Ảnh Drive từ trước vẫn được đọc qua cấu hình Drive của môi trường. Ảnh thu nhỏ JPEG tối đa 320 px và 50 KB lưu cùng bucket với tiền tố `thumbnail/`. Nếu thiếu ảnh thu nhỏ, API lấy ảnh đầy đủ.
 
-Worker bắt đầu lúc 02:00 giờ Việt Nam và xử lý từng lô lúc 02:00 đến 06:55 để giới hạn tải mỗi lần chạy. Worker chỉ xét ảnh đã tải thành công đủ 60 ngày, tính từ `uploaded_at`. Thư mục Drive dành riêng cho ảnh bill có các thư mục con theo năm và tháng của bill, với tên tệp như `NK-0004-01.jpg`.
+Worker Production chạy một lượt mỗi ngày lúc 02:00 giờ Việt Nam. Mỗi lượt chuyển tối đa 4 ảnh và dọn tối đa 4 ảnh đã chuyển ở các lượt trước. Khi bật lịch trên Preview, Worker Preview chạy mỗi 5 phút từ 02:00 đến 06:55 giờ Việt Nam. Worker chỉ xét ảnh đã tải thành công đủ 60 ngày, tính từ `uploaded_at`. Thư mục Drive dành riêng cho ảnh bill có các thư mục con theo năm và tháng của bill, với tên tệp như `NK-0004-01.jpg`.
 
 Worker lưu trước ID đích trong D1, đối chiếu SHA-256 và kích thước, rồi mới đổi kho đọc sang Drive. Trong thời gian chờ dọn, API còn có thể đọc bản R2 nếu Drive lỗi. Lượt dọn kiểm lại tệp Drive trước khi xóa đúng đối tượng ảnh gốc trên R2. Mất phản hồi sau khi Drive đã nhận tệp sẽ dùng lại cùng ID ở lần thử tiếp theo. Ảnh thu nhỏ được giữ trên R2.
 
